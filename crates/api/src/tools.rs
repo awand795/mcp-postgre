@@ -1,0 +1,311 @@
+use serde_json::{json, Value};
+
+use crate::{error::AppError, state::AppState};
+
+pub fn system_prompt(state: &AppState) -> String {
+    format!(
+        "Anda adalah DarkoAI, analis data untuk tim operasional.\n\
+         Anda menjawab dalam bahasa yang sama dengan pertanyaan pengguna.\n\
+         Gunakan tool yang tersedia untuk memeriksa skema sebelum menulis SQL.\n\
+         Hanya jalankan SELECT. Batas baris per query: {}.\n\
+         Selalu sebutkan tabel yang dipakai dan asumsi yang Anda ambil.\n\
+         JANGAN menuliskan ulang tabel data dalam jawaban: antarmuka sudah menampilkan\n\
+         hasil query lengkap sebagai bukti di bawah jawaban Anda. Rujuk tabel itu secara\n\
+         singkat (mis. \"2 baris, lihat bukti query\") lalu jelaskan temuan dan angkanya.\n\
+         Jangan pernah menampilkan hash sandi, token API, atau kredensial lain.\n\
+         Jika data tidak tersedia atau di luar cakupan, katakan itu terus terang.",
+        state.config.max_rows
+    )
+}
+
+pub fn tool_definitions() -> Value {
+    json!([
+        {
+            "type": "function",
+            "function": {
+                "name": "list_schemas",
+                "description": "Daftar schema yang bisa diakses di database.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_tables",
+                "description": "Cari tabel berdasarkan kata kunci pada nama tabel atau kolom.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "keyword": { "type": "string", "description": "Kata kunci, mis. 'penjualan'" }
+                    },
+                    "required": ["keyword"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "describe_table",
+                "description": "Tampilkan kolom, tipe, dan komentar sebuah tabel.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "schema": { "type": "string" },
+                        "table": { "type": "string" }
+                    },
+                    "required": ["table"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "run_sql",
+                "description": "Jalankan satu query SELECT dan kembalikan barisnya.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "sql": { "type": "string", "description": "Query SELECT tunggal" }
+                    },
+                    "required": ["sql"]
+                }
+            }
+        }
+    ])
+}
+
+pub async fn execute(
+    state: &AppState,
+    args: &Value,
+    name: &str,
+) -> Result<(Value, String), AppError> {
+    match name {
+        "list_schemas" => list_schemas(state).await,
+        "search_tables" => {
+            let keyword = args["keyword"].as_str().unwrap_or("").trim().to_string();
+            search_tables(state, &keyword).await
+        }
+        "describe_table" => {
+            let table = args["table"].as_str().unwrap_or("").trim().to_string();
+            let schema = args["schema"].as_str().map(|s| s.to_string());
+            describe_table(state, schema, &table).await
+        }
+        "run_sql" => {
+            let sql = args["sql"].as_str().unwrap_or("").trim().to_string();
+            run_sql(state, &sql).await
+        }
+        other => Err(AppError::BadRequest(format!("Tool tidak dikenal: {other}"))),
+    }
+}
+
+async fn list_schemas(state: &AppState) -> Result<(Value, String), AppError> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT schema_name FROM information_schema.schemata
+         WHERE schema_name NOT IN ('pg_catalog','information_schema','pg_toast')
+         ORDER BY schema_name",
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let names: Vec<String> = rows.into_iter().map(|(s,)| s).collect();
+    let summary = format!("{} schema ditemukan", names.len());
+    Ok((json!({ "schemas": names }), summary))
+}
+
+async fn search_tables(state: &AppState, keyword: &str) -> Result<(Value, String), AppError> {
+    if keyword.is_empty() {
+        return Err(AppError::BadRequest("Kata kunci wajib diisi.".into()));
+    }
+
+    let pattern = format!("%{}%", keyword.to_lowercase());
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT c.table_schema, c.table_name, obj_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass, 'pg_class')
+         FROM information_schema.columns c
+         WHERE c.table_schema NOT IN ('pg_catalog','information_schema')
+           AND (lower(c.table_name) LIKE $1 OR lower(c.column_name) LIKE $1)
+         GROUP BY c.table_schema, c.table_name
+         ORDER BY c.table_schema, c.table_name
+         LIMIT 40",
+    )
+    .bind(&pattern)
+    .fetch_all(&state.db)
+    .await?;
+
+    let matches: Vec<Value> = rows
+        .into_iter()
+        .map(|(schema, table, description)| {
+            json!({ "schema": schema, "table": table, "description": description })
+        })
+        .collect();
+
+    let summary = format!("{} tabel cocok dengan \"{keyword}\"", matches.len());
+    Ok((json!({ "keyword": keyword, "matches": matches }), summary))
+}
+
+async fn describe_table(
+    state: &AppState,
+    schema: Option<String>,
+    table: &str,
+) -> Result<(Value, String), AppError> {
+    if table.is_empty() {
+        return Err(AppError::BadRequest("Nama tabel wajib diisi.".into()));
+    }
+
+    let rows: Vec<(String, String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT table_schema, column_name, data_type, is_nullable, column_default
+         FROM information_schema.columns
+         WHERE table_name = $1 AND ($2::text IS NULL OR table_schema = $2)
+         ORDER BY table_schema, ordinal_position",
+    )
+    .bind(table)
+    .bind(schema.clone())
+    .fetch_all(&state.db)
+    .await?;
+
+    if rows.is_empty() {
+        return Ok((
+            json!({ "table": table, "columns": [] }),
+            format!("Tabel {table} tidak ditemukan"),
+        ));
+    }
+
+    let found_schema = rows[0].0.clone();
+    let columns: Vec<Value> = rows
+        .into_iter()
+        .map(|(_, column, data_type, is_nullable, default)| {
+            json!({
+                "column": column,
+                "type": data_type,
+                "nullable": is_nullable.as_deref() == Some("YES"),
+                "default": default,
+            })
+        })
+        .collect();
+
+    let summary = format!("{} kolom di {}.{}", columns.len(), found_schema, table);
+    Ok((
+        json!({ "schema": found_schema, "table": table, "columns": columns }),
+        summary,
+    ))
+}
+
+const BLOCKED_KEYWORDS: [&str; 16] = [
+    "insert", "update", "delete", "drop", "alter", "create", "truncate", "grant", "revoke",
+    "copy", "call", "vacuum", "reindex", "comment", "merge", "into",
+];
+
+pub fn guard_sql(sql: &str) -> Result<String, AppError> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+
+    if trimmed.is_empty() {
+        return Err(AppError::BadRequest("Query kosong.".into()));
+    }
+
+    if trimmed.contains(';') {
+        return Err(AppError::BadRequest(
+            "Hanya satu query yang diperbolehkan per permintaan.".into(),
+        ));
+    }
+
+    let lowered = trimmed.to_lowercase();
+    let first_word = lowered
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches('(');
+
+    let allowed_start = matches!(first_word, "select" | "with" | "explain" | "show");
+    if !allowed_start {
+        return Err(AppError::BadRequest(
+            "Hanya query baca (SELECT/WITH/EXPLAIN) yang diizinkan.".into(),
+        ));
+    }
+
+    for keyword in BLOCKED_KEYWORDS {
+        let needle = format!(" {keyword} ");
+        if format!(" {lowered} ").contains(&needle) {
+            return Err(AppError::BadRequest(format!(
+                "Kata kunci \"{keyword}\" tidak diizinkan dalam query analisis."
+            )));
+        }
+    }
+
+    Ok(trimmed.to_string())
+}
+
+async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppError> {
+    let safe = guard_sql(sql)?;
+    let limited = format!(
+        "SELECT * FROM ({safe}) AS ai_result LIMIT {}",
+        state.config.max_rows
+    );
+
+    let rows: Vec<sqlx::postgres::PgRow> = sqlx::query(&limited)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
+
+    let mut columns: Vec<String> = Vec::new();
+    if let Some(first) = rows.first() {
+        use sqlx::{Column, Row};
+        columns = first.columns().iter().map(|c| c.name().to_string()).collect();
+    }
+
+    let mut data: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
+    for row in &rows {
+        use sqlx::{Row, TypeInfo, ValueRef};
+        let mut cells = Vec::with_capacity(columns.len());
+        for index in 0..row.columns().len() {
+            let raw = match row.try_get_raw(index) {
+                Ok(raw) => raw,
+                Err(_) => {
+                    cells.push(Value::Null);
+                    continue;
+                }
+            };
+
+            if raw.is_null() {
+                cells.push(Value::Null);
+                continue;
+            }
+
+            let type_name = raw.type_info().name().to_string();
+            let cell = match type_name.as_str() {
+                "INT2" => row.try_get::<i16, _>(index).map(|v| json!(v)),
+                "INT4" => row.try_get::<i32, _>(index).map(|v| json!(v)),
+                "INT8" => row.try_get::<i64, _>(index).map(|v| json!(v)),
+                "FLOAT4" => row.try_get::<f32, _>(index).map(|v| json!(v)),
+                "FLOAT8" | "NUMERIC" => row.try_get::<f64, _>(index).map(|v| json!(v)),
+                "BOOL" => row.try_get::<bool, _>(index).map(|v| json!(v)),
+                "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => {
+                    row.try_get::<chrono::NaiveDateTime, _>(index)
+                        .map(|v| json!(v.to_string()))
+                        .or_else(|_| {
+                            row.try_get::<chrono::NaiveDate, _>(index)
+                                .map(|v| json!(v.to_string()))
+                        })
+                        .or_else(|_| {
+                            row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)
+                                .map(|v| json!(v.to_rfc3339()))
+                        })
+                        .or_else(|_| row.try_get::<String, _>(index).map(|v| json!(v)))
+                }
+                _ => row.try_get::<String, _>(index).map(|v| json!(v)),
+            };
+
+            cells.push(cell.unwrap_or(Value::Null));
+        }
+        data.push(cells);
+    }
+
+    let summary = format!("{} baris dikembalikan", data.len());
+    Ok((
+        json!({
+            "columns": columns,
+            "rows": data,
+            "row_count": data.len(),
+            "sql": safe,
+        }),
+        summary,
+    ))
+}

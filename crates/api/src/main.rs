@@ -1,0 +1,126 @@
+mod admin;
+mod auth;
+mod chat;
+mod config;
+mod error;
+mod sessions;
+mod state;
+mod tools;
+
+use axum::{
+    http::{header, HeaderValue, Method, StatusCode},
+    routing::{delete, get, post, put},
+    Json, Router,
+};
+use serde_json::json;
+use tower_http::{
+    compression::CompressionLayer,
+    cors::{AllowOrigin, CorsLayer},
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
+
+use crate::state::AppState;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    dotenvy::dotenv().ok();
+
+    // Subperintah utilitas: cetak hash bcrypt tanpa menjalankan server.
+    let mut args = std::env::args().skip(1);
+    if let Some(command) = args.next() {
+        if command == "hash-password" {
+            let plain = args.next().ok_or_else(|| {
+                anyhow::anyhow!("Pemakaian: darkoai-api hash-password '<password>'")
+            })?;
+            println!("{}", auth::hash_for_seed(&plain));
+            return Ok(());
+        }
+
+        anyhow::bail!("Perintah tidak dikenal: {command}");
+    }
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "darkoai_api=info,tower_http=info".into()),
+        )
+        .init();
+
+    let config = config::Config::from_env()?;
+    let bind_addr = config.bind_addr.clone();
+    let static_dir = config.static_dir.clone();
+    let cors_origin = config.cors_origin.clone();
+
+    let state = AppState::new(config).await?;
+    state.health().await?;
+
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/me", get(auth::me))
+        .route("/chat/send", post(chat::send))
+        .route("/sessions", get(sessions::list_sessions))
+        .route("/sessions/{id}", get(sessions::get_session))
+        .route("/sessions/{id}", delete(sessions::delete_session))
+        .route("/sessions/{id}", put(sessions::rename_session))
+        .route("/sessions/{id}/pin", post(sessions::toggle_pin))
+        .route("/admin/stats", get(admin::stats))
+        .route("/admin/users", get(admin::list_users))
+        .route("/admin/users", post(admin::create_user))
+        .route("/admin/users/{id}", put(admin::update_user))
+        .route("/admin/users/{id}", delete(admin::delete_user))
+        .route(
+            "/admin/users/{id}/mcp-token",
+            post(admin::regenerate_mcp_token),
+        )
+        .route("/admin/roles", get(admin::list_roles))
+        .route("/admin/databases", get(admin::list_databases))
+        .route("/admin/models", get(admin::list_models))
+        .layer(TraceLayer::new_for_http())
+        .layer(CompressionLayer::new())
+        .with_state(state);
+
+    let origins: Vec<HeaderValue> = cors_origin
+        .split(',')
+        .filter_map(|origin| origin.trim().parse::<HeaderValue>().ok())
+        .collect();
+
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(if origins.is_empty() {
+            vec![HeaderValue::from_static("http://localhost:5173")]
+        } else {
+            origins
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
+
+    let index = format!("{static_dir}/index.html");
+    let spa = ServeDir::new(&static_dir).fallback(ServeFile::new(&index));
+
+    let app = Router::new()
+        .nest("/api", api)
+        .fallback_service(spa)
+        .layer(cors);
+
+    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+    tracing::info!("DarkoAI API listening on http://{bind_addr}");
+
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn health(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    match state.health().await {
+        Ok(()) => Ok(Json(json!({ "status": "ok" }))),
+        Err(err) => {
+            tracing::error!(error = %err, "health check failed");
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "status": "degraded", "error": "database tidak terjangkau" })),
+            ))
+        }
+    }
+}

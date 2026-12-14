@@ -1,26 +1,30 @@
-*.log
-.DS_Store
-.env
-.env.backup
-.env.production
-.phpactor.json
-.phpunit.result.cache
-/.fleet
-/.idea
-/.nova
-/.phpunit.cache
-/.vscode
-/.zed
-/auth.json
+# Artefak build
+/target
+/web/dist
+/web/node_modules
 /node_modules
-/public/build
-/public/hot
-/public/storage
-/storage/*.key
-/storage/pail
 /vendor
-Homestead.json
-Homestead.yaml
-Thumbs.db
-/scratch
+/web/tsconfig.tsbuildinfo
 
+# Rahasia lokal — JANGAN pernah di-commit
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Berkas lokal hasil verifikasi
+/shots
+*.log
+
+# Editor
+/.vscode
+/.idea
+/.fleet
+/.nova
+/.zed
+
+# Sistem operasi
+.DS_Store
+Thumbs.db
+*.log

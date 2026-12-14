@@ -1,0 +1,32 @@
+[package]
+name = "darkoai-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "darkoai-api"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs", "compression-gzip"] }
+sqlx = { version = "0.8", features = ["postgres", "chrono", "uuid", "runtime-tokio", "json", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dotenvy = "0.15"
+bcrypt = "0.16"
+jsonwebtoken = "9"
+async-stream = "0.3"
+futures = "0.3"
+tokio-stream = "0.1"
+reqwest = { version = "0.12", features = ["json", "stream", "gzip"] }
+sha2 = "0.10"
+hex = "0.4"

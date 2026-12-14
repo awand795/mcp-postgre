@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #17191c;
+  --color-ink-soft: #24272b;
+  --color-ink-line: #33373c;
+  --color-mist: #f2f3f5;
+  --color-mist-deep: #e4e6e9;
+  --color-brass: #c9a227;
+  --color-brass-soft: #e8d48a;
+  --color-steel: #5b7c8d;
+  --color-signal: #b4453a;
+
+  --font-display: "Bricolage Grotesque", "Segoe UI", sans-serif;
+  --font-body: "Instrument Sans", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--color-mist);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--color-brass-soft);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-steel);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Kartu dokumen: sudut tajam, garis tipis, bayangan datar.
+     Identitas diambil dari kertas kerja analis, bukan kartu SaaS. */
+  .sheet {
+    background-color: #fff;
+    border: 1px solid var(--color-mist-deep);
+    box-shadow: 0 1px 0 rgba(23, 25, 28, 0.04);
+  }
+
+  .rule {
+    border-top: 1px solid var(--color-mist-deep);
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #6b7280;
+  }
+
+  /* Stempel status tool: miring, outline, mono. Bukan badge generik. */
+  .stamp {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid currentColor;
+    transform: rotate(-1.5deg);
+    display: inline-block;
+    white-space: nowrap;
+  }
+
+  .stamp-running {
+    color: var(--color-steel);
+    border-style: dashed;
+    animation: stamp-pulse 1.6s ease-in-out infinite;
+  }
+
+  .stamp-done {
+    color: #4a6b52;
+  }
+
+  .stamp-error {
+    color: var(--color-signal);
+  }
+
+  @keyframes stamp-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  /* Rail skema: kolom sempit bergaya indeks buku besar. */
+  .schema-rail {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    background-color: var(--color-ink);
+    color: #9ba1a8;
+  }
+
+  .schema-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.3rem 0.75rem;
+    border-left: 2px solid transparent;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .schema-row:hover {
+    background-color: var(--color-ink-soft);
+    color: #d5d8dc;
+  }
+
+  .schema-row[data-active="true"] {
+    border-left-color: var(--color-brass);
+    background-color: var(--color-ink-soft);
+    color: #f0f1f3;
+  }
+
+  .schema-index {
+    color: #5c6268;
+  }
+
+  .composer-input {
+    font-family: var(--font-body);
+    resize: none;
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    line-height: 1.6;
+  }
+
+  .caret::after {
+    content: "▍";
+    color: var(--color-brass);
+    animation: caret-blink 1s step-end infinite;
+  }
+
+  @keyframes caret-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
+
+  /* Badge tabel: nomor indeks monospace di depan nama tabel. */
+  .table-chip {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.45rem;
+    border: 1px solid var(--color-mist-deep);
+    background-color: #fff;
+  }
+}
+
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #c8ccd1 transparent;
+}
