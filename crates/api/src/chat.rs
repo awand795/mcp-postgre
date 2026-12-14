@@ -52,7 +52,9 @@ pub async fn send(
                     .bind(user.id)
                     .fetch_optional(&state.db)
                     .await?;
-            owned.ok_or_else(|| AppError::NotFound("Sesi tidak ditemukan.".into()))?.0
+            owned
+                .ok_or_else(|| AppError::NotFound("Sesi tidak ditemukan.".into()))?
+                .0
         }
         None => {
             let title: String = message.chars().take(120).collect();
@@ -261,9 +263,30 @@ pub async fn send(
 
 pub fn detect_language(text: &str) -> &'static str {
     const ID_WORDS: [&str; 24] = [
-        "yang", "dan", "untuk", "dengan", "dari", "berapa", "apa", "bagaimana", "tampilkan",
-        "bulan", "tahun", "penjualan", "data", "total", "tabel", "tolong", "buat", "lihat",
-        "berapa", "per", "ini", "itu", "adalah", "pada",
+        "yang",
+        "dan",
+        "untuk",
+        "dengan",
+        "dari",
+        "berapa",
+        "apa",
+        "bagaimana",
+        "tampilkan",
+        "bulan",
+        "tahun",
+        "penjualan",
+        "data",
+        "total",
+        "tabel",
+        "tolong",
+        "buat",
+        "lihat",
+        "berapa",
+        "per",
+        "ini",
+        "itu",
+        "adalah",
+        "pada",
     ];
     const EN_WORDS: [&str; 18] = [
         "the", "and", "for", "with", "from", "how", "what", "show", "month", "year", "sales",
@@ -299,12 +322,11 @@ pub fn detect_language(text: &str) -> &'static str {
 /// pertama di database, dan terakhir nilai `AI_MODEL` dari environment.
 async fn resolve_model(state: &AppState, requested: Option<i64>) -> Result<String, AppError> {
     if let Some(id) = requested {
-        let row: Option<(String,)> = sqlx::query_as(
-            "SELECT model_name FROM ai_models WHERE id = $1 AND is_active = true",
-        )
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?;
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT model_name FROM ai_models WHERE id = $1 AND is_active = true")
+                .bind(id)
+                .fetch_optional(&state.db)
+                .await?;
 
         if let Some((name,)) = row {
             return Ok(name);
@@ -321,7 +343,9 @@ async fn resolve_model(state: &AppState, requested: Option<i64>) -> Result<Strin
     .fetch_optional(&state.db)
     .await?;
 
-    Ok(row.map(|(name,)| name).unwrap_or_else(|| state.config.ai_model.clone()))
+    Ok(row
+        .map(|(name,)| name)
+        .unwrap_or_else(|| state.config.ai_model.clone()))
 }
 
 async fn load_history(state: &AppState, session_id: i64) -> Result<Vec<Value>, AppError> {

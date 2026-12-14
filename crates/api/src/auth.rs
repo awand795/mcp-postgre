@@ -7,6 +7,9 @@ use uuid::Uuid;
 
 use crate::{error::AppError, state::AppState};
 
+/// Baris hasil login: id, nama, email, hash sandi, admin, super admin, nama peran.
+type LoginRow = (i64, String, String, String, bool, bool, Option<String>);
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: i64,
@@ -28,7 +31,8 @@ pub struct CurrentUser {
     pub role: Option<String>,
 }
 
-impl CurrentUser {    pub fn require_admin(&self) -> Result<(), AppError> {
+impl CurrentUser {
+    pub fn require_admin(&self) -> Result<(), AppError> {
         if self.is_admin || self.is_super_admin {
             Ok(())
         } else {
@@ -89,7 +93,10 @@ fn decode_token(state: &AppState, token: &str) -> Result<Claims, AppError> {
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let token = parse_bearer(parts)
             .ok_or_else(|| AppError::Unauthorized("Silakan masuk untuk melanjutkan.".into()))?;
 
@@ -147,10 +154,12 @@ pub async fn login(
 ) -> Result<axum::Json<LoginResponse>, AppError> {
     let email = payload.email.trim().to_lowercase();
     if email.is_empty() || payload.password.is_empty() {
-        return Err(AppError::BadRequest("Email dan password wajib diisi.".into()));
+        return Err(AppError::BadRequest(
+            "Email dan password wajib diisi.".into(),
+        ));
     }
 
-    let row: Option<(i64, String, String, String, bool, bool, Option<String>)> = sqlx::query_as(
+    let row: Option<LoginRow> = sqlx::query_as(
         "SELECT u.id, u.name, u.email, u.password, u.is_admin, u.is_super_admin, r.name
          FROM users u
          LEFT JOIN roles r ON r.id = u.role
@@ -160,9 +169,8 @@ pub async fn login(
     .fetch_optional(&state.db)
     .await?;
 
-    let (id, name, email, password_hash, is_admin, is_super_admin, role) = row.ok_or_else(|| {
-        AppError::Unauthorized("Email atau password salah.".into())
-    })?;
+    let (id, name, email, password_hash, is_admin, is_super_admin, role) =
+        row.ok_or_else(|| AppError::Unauthorized("Email atau password salah.".into()))?;
 
     if !verify_password(&payload.password, &password_hash) {
         return Err(AppError::Unauthorized("Email atau password salah.".into()));

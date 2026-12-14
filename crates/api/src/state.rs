@@ -15,14 +15,15 @@ pub struct AppState {
 
 impl AppState {
     pub async fn new(config: Config) -> anyhow::Result<Self> {
-        let connect_options = PgConnectOptions::from_str(&config.database_url)?
-            .application_name("darkoai-api");
+        let connect_options =
+            PgConnectOptions::from_str(&config.database_url)?.application_name("darkoai-api");
 
         // Nama skema sudah divalidasi di Config (hanya alfanumerik dan underscore),
         // jadi aman disisipkan sebagai identifier berkutip.
-        let set_search_path = config.database_schema.as_ref().map(|schema| {
-            format!("SET search_path TO \"{schema}\", public")
-        });
+        let set_search_path = config
+            .database_schema
+            .as_ref()
+            .map(|schema| format!("SET search_path TO \"{schema}\", public"));
 
         let mut pool_options = PgPoolOptions::new()
             .max_connections(10)

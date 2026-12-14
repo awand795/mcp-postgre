@@ -2,6 +2,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{auth::CurrentUser, error::AppError, state::AppState};
 
+/// Baris pesan: id, peran, isi, bukti tool (JSON), waktu dibuat.
+type MessageRow = (
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    chrono::NaiveDateTime,
+);
+
 #[derive(Debug, Serialize)]
 pub struct SessionSummary {
     pub id: String,
@@ -97,7 +106,7 @@ pub async fn get_session(
 ) -> Result<axum::Json<SessionDetail>, AppError> {
     let (title, is_pinned) = ensure_owner(&state, &user, id).await?;
 
-    let rows: Vec<(i64, String, Option<String>, Option<String>, chrono::NaiveDateTime)> = sqlx::query_as(
+    let rows: Vec<MessageRow> = sqlx::query_as(
         "SELECT id, role, content, tool_results, created_at FROM chat_messages
          WHERE chat_session_id = $1 ORDER BY created_at ASC, id ASC",
     )
@@ -113,13 +122,15 @@ pub async fn get_session(
         },
         history: rows
             .into_iter()
-            .map(|(id, role, content, tool_results, created_at)| MessageItem {
-                id,
-                role,
-                content,
-                tool_results,
-                created_at,
-            })
+            .map(
+                |(id, role, content, tool_results, created_at)| MessageItem {
+                    id,
+                    role,
+                    content,
+                    tool_results,
+                    created_at,
+                },
+            )
             .collect(),
     }))
 }

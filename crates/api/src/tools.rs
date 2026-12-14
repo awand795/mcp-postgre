@@ -2,6 +2,9 @@ use serde_json::{json, Value};
 
 use crate::{error::AppError, state::AppState};
 
+/// Baris kolom: schema, nama kolom, tipe data, boleh null, nilai bawaan.
+type ColumnRow = (String, String, String, Option<String>, Option<String>);
+
 pub fn system_prompt(state: &AppState) -> String {
     format!(
         "Anda adalah DarkoAI, analis data untuk tim operasional.\n\
@@ -151,7 +154,7 @@ async fn describe_table(
         return Err(AppError::BadRequest("Nama tabel wajib diisi.".into()));
     }
 
-    let rows: Vec<(String, String, String, Option<String>, Option<String>)> = sqlx::query_as(
+    let rows: Vec<ColumnRow> = sqlx::query_as(
         "SELECT table_schema, column_name, data_type, is_nullable, column_default
          FROM information_schema.columns
          WHERE table_name = $1 AND ($2::text IS NULL OR table_schema = $2)
@@ -190,8 +193,8 @@ async fn describe_table(
 }
 
 const BLOCKED_KEYWORDS: [&str; 16] = [
-    "insert", "update", "delete", "drop", "alter", "create", "truncate", "grant", "revoke",
-    "copy", "call", "vacuum", "reindex", "comment", "merge", "into",
+    "insert", "update", "delete", "drop", "alter", "create", "truncate", "grant", "revoke", "copy",
+    "call", "vacuum", "reindex", "comment", "merge", "into",
 ];
 
 pub fn guard_sql(sql: &str) -> Result<String, AppError> {
@@ -248,7 +251,11 @@ async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppErro
     let mut columns: Vec<String> = Vec::new();
     if let Some(first) = rows.first() {
         use sqlx::{Column, Row};
-        columns = first.columns().iter().map(|c| c.name().to_string()).collect();
+        columns = first
+            .columns()
+            .iter()
+            .map(|c| c.name().to_string())
+            .collect();
     }
 
     let mut data: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
@@ -277,19 +284,18 @@ async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppErro
                 "FLOAT4" => row.try_get::<f32, _>(index).map(|v| json!(v)),
                 "FLOAT8" | "NUMERIC" => row.try_get::<f64, _>(index).map(|v| json!(v)),
                 "BOOL" => row.try_get::<bool, _>(index).map(|v| json!(v)),
-                "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => {
-                    row.try_get::<chrono::NaiveDateTime, _>(index)
-                        .map(|v| json!(v.to_string()))
-                        .or_else(|_| {
-                            row.try_get::<chrono::NaiveDate, _>(index)
-                                .map(|v| json!(v.to_string()))
-                        })
-                        .or_else(|_| {
-                            row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)
-                                .map(|v| json!(v.to_rfc3339()))
-                        })
-                        .or_else(|_| row.try_get::<String, _>(index).map(|v| json!(v)))
-                }
+                "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => row
+                    .try_get::<chrono::NaiveDateTime, _>(index)
+                    .map(|v| json!(v.to_string()))
+                    .or_else(|_| {
+                        row.try_get::<chrono::NaiveDate, _>(index)
+                            .map(|v| json!(v.to_string()))
+                    })
+                    .or_else(|_| {
+                        row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)
+                            .map(|v| json!(v.to_rfc3339()))
+                    })
+                    .or_else(|_| row.try_get::<String, _>(index).map(|v| json!(v))),
                 _ => row.try_get::<String, _>(index).map(|v| json!(v)),
             };
 

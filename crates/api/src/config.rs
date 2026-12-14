@@ -31,9 +31,13 @@ impl Config {
 
         if let Some(schema) = &database_schema {
             let valid = !schema.is_empty()
-                && schema.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                && schema
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_');
             if !valid {
-                anyhow::bail!("DATABASE_SCHEMA hanya boleh berisi huruf, angka, dan underscore: {schema}");
+                anyhow::bail!(
+                    "DATABASE_SCHEMA hanya boleh berisi huruf, angka, dan underscore: {schema}"
+                );
             }
         }
 
@@ -63,7 +67,9 @@ impl Config {
             ai_base_url: env::var("AI_BASE_URL")
                 .unwrap_or_else(|_| "https://api.openai.com/v1".into()),
             ai_model: env::var("AI_MODEL").unwrap_or_else(|_| "gpt-4o-mini".into()),
-            ai_api_key: env::var("AI_API_KEY").ok().or_else(|| env::var("OPENAI_API_KEY").ok()),
+            ai_api_key: env::var("AI_API_KEY")
+                .ok()
+                .or_else(|| env::var("OPENAI_API_KEY").ok()),
             max_rows: env::var("MAX_ROWS")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -80,13 +86,11 @@ impl Config {
 /// Menyusun URL koneksi dari variabel `DB_*` agar `.env` Laravel bisa dipakai apa adanya.
 fn build_database_url() -> anyhow::Result<String> {
     let host = env::var("DB_HOST").map_err(|_| {
-        anyhow::anyhow!(
-            "DATABASE_URL belum diset dan DB_HOST juga tidak ada. Lihat .env.example."
-        )
+        anyhow::anyhow!("DATABASE_URL belum diset dan DB_HOST juga tidak ada. Lihat .env.example.")
     })?;
     let port = env::var("DB_PORT").unwrap_or_else(|_| "5432".into());
-    let database = env::var("DB_DATABASE")
-        .map_err(|_| anyhow::anyhow!("DB_DATABASE belum diset."))?;
+    let database =
+        env::var("DB_DATABASE").map_err(|_| anyhow::anyhow!("DB_DATABASE belum diset."))?;
     let username = env::var("DB_USERNAME").unwrap_or_default();
     let password = env::var("DB_PASSWORD").unwrap_or_default();
 

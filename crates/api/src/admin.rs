@@ -2,10 +2,37 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    auth::{CurrentUser, hash_api_token, new_api_token},
+    auth::{hash_api_token, new_api_token, CurrentUser},
     error::AppError,
     state::AppState,
 };
+
+/// Baris daftar pengguna: id, nama, email, id peran, nama peran, admin,
+/// super admin, waktu dibuat.
+type UserListRow = (
+    i64,
+    String,
+    String,
+    Option<i32>,
+    Option<String>,
+    bool,
+    bool,
+    Option<chrono::NaiveDateTime>,
+);
+
+/// Baris daftar koneksi basis data tanpa kolom rahasia.
+type DatabaseListRow = (
+    i64,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    bool,
+    bool,
+    Option<chrono::NaiveDateTime>,
+    Option<String>,
+);
 
 #[derive(Debug, Serialize)]
 pub struct Stats {
@@ -77,16 +104,7 @@ pub async fn list_users(
 
     // Admin biasa hanya melihat akun yang ia tambahkan atau yang ia kelola.
     // Super admin melihat seluruh daftar.
-    let rows: Vec<(
-        i64,
-        String,
-        String,
-        Option<i32>,
-        Option<String>,
-        bool,
-        bool,
-        Option<chrono::NaiveDateTime>,
-    )> = sqlx::query_as(
+    let rows: Vec<UserListRow> = sqlx::query_as(
         "SELECT u.id, u.name, u.email, u.role, r.name, u.is_admin, u.is_super_admin, u.created_at
          FROM users u
          LEFT JOIN roles r ON r.id = u.role
@@ -150,9 +168,7 @@ pub async fn create_user(
         return Err(AppError::BadRequest("Format email tidak valid.".into()));
     }
     if payload.password.chars().count() < 8 {
-        return Err(AppError::BadRequest(
-            "Password minimal 8 karakter.".into(),
-        ));
+        return Err(AppError::BadRequest("Password minimal 8 karakter.".into()));
     }
 
     // Hanya super admin yang boleh membuat admin baru.
@@ -209,7 +225,8 @@ pub async fn update_user(
         .bind(id)
         .fetch_optional(&state.db)
         .await?;
-    let (is_super_admin,) = target.ok_or_else(|| AppError::NotFound("Pengguna tidak ditemukan.".into()))?;
+    let (is_super_admin,) =
+        target.ok_or_else(|| AppError::NotFound("Pengguna tidak ditemukan.".into()))?;
 
     if is_super_admin && !current.is_super_admin {
         return Err(AppError::Forbidden(
@@ -283,7 +300,8 @@ pub async fn delete_user(
         .bind(id)
         .fetch_optional(&state.db)
         .await?;
-    let (is_super_admin,) = target.ok_or_else(|| AppError::NotFound("Pengguna tidak ditemukan.".into()))?;
+    let (is_super_admin,) =
+        target.ok_or_else(|| AppError::NotFound("Pengguna tidak ditemukan.".into()))?;
 
     if is_super_admin {
         return Err(AppError::Forbidden(
@@ -354,18 +372,7 @@ pub async fn list_databases(
     current.require_admin()?;
 
     // Password, kunci SSH, dan opsi koneksi tidak pernah dikirim ke klien.
-    let rows: Vec<(
-        i64,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-        bool,
-        bool,
-        Option<chrono::NaiveDateTime>,
-        Option<String>,
-    )> = sqlx::query_as(
+    let rows: Vec<DatabaseListRow> = sqlx::query_as(
         "SELECT id, name, code, driver, host, database, is_active, is_default,
                 last_tested_at, test_status
          FROM database_connections
@@ -435,13 +442,15 @@ pub async fn list_models(
 
     Ok(axum::Json(
         rows.into_iter()
-            .map(|(id, model_name, display_name, provider, is_active)| ModelRow {
-                id,
-                model_name,
-                display_name,
-                provider,
-                is_active,
-            })
+            .map(
+                |(id, model_name, display_name, provider, is_active)| ModelRow {
+                    id,
+                    model_name,
+                    display_name,
+                    provider,
+                    is_active,
+                },
+            )
             .collect(),
     ))
 }
