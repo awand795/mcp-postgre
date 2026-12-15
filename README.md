@@ -1,7 +1,7 @@
 # DarkoAI
 
-Ruang analisis data: pertanyaan bahasa alami dijawab lewat query SQL yang benar-benar
-dijalankan, dengan jejak skema dan bukti baris yang bisa diperiksa.
+Tanya jawab data bisnis dalam bahasa sehari-hari. Pertanyaan pengguna dijawab lewat
+pembacaan data sungguhan, dan rincian angkanya selalu ditampilkan agar bisa diperiksa.
 
 Repositori ini berisi **implementasi Rust + React**. Versi Laravel sebelumnya disimpan utuh
 pada branch [`laravel`](../../tree/laravel).
@@ -20,6 +20,8 @@ crates/api/          Backend Axum + SQLx
   src/error.rs       Pemetaan error ke respons JSON
 web/                 Frontend React 19 + Vite + Tailwind
 migrations/          Skema SQL untuk database aplikasi
+  0001_init.sql      Tabel inti (auth, obrolan, admin)
+  0002_parity.sql    Paritas penuh dengan skema Laravel (23 tabel)
 ```
 
 ## Prasyarat
@@ -35,7 +37,12 @@ migrations/          Skema SQL untuk database aplikasi
    ```bash
    createdb darkoai
    psql "postgres://localhost/darkoai" -f migrations/0001_init.sql
+   psql "postgres://localhost/darkoai" -f migrations/0002_parity.sql
    ```
+
+   `0002_parity.sql` bersifat idempoten, jadi aman dijalankan pada database yang sudah berisi
+   data dari aplikasi Laravel. Kolom terenkripsi Laravel (kata sandi koneksi, kunci API) tetap
+   tersimpan apa adanya; lihat bagian *Rahasia terenkripsi*.
 
 2. **Buat akun administrator pertama.** Hash dihasilkan bcrypt; ganti nilai di bawah.
 
@@ -144,8 +151,26 @@ sungguhan), kepemilikan sesi, konkurensi, dan penyajian SPA. Butuh server berjal
 
 ## Status pengerjaan
 
-Sudah berjalan: autentikasi, chatbot dengan streaming dan tool-calling, riwayat sesi, serta
-admin baca-saja (statistik, pengguna, peran, koneksi DB, model AI).
+**Sudah berjalan:** autentikasi, chatbot dengan streaming dan tool-calling, riwayat sesi
+(semat, ganti judul, hapus, cari), serta halaman pengaturan (statistik, pengguna, peran,
+sumber data, model AI).
 
-Belum diport: editor izin tabel per peran, CRUD koneksi database dengan SSH tunnel, manajemen
-kunci API AI, ekspor/impor Excel, dan halaman panduan.
+**Skema database:** paritas penuh dengan Laravel — 23 tabel, 16 foreign key, seluruh kolom
+dan index. Lihat `migrations/0002_parity.sql`.
+
+**Belum diport:** editor izin tabel per peran, CRUD koneksi database dengan terowongan SSH,
+manajemen kunci API AI, ekspor/impor Excel, dan halaman panduan.
+
+### Rahasia terenkripsi
+
+Laravel menyimpan `database_connections.password`, `ssh_password`, `ssh_private_key`, dan
+`ai_api_keys.api_key` sebagai ciphertext `APP_KEY` (AES-256-CBC, payload base64 berisi
+`iv`, `value`, dan `mac`). Server Rust **tidak mendekripsi** nilai tersebut, sehingga:
+
+- data lama tetap utuh dan tidak perlu dienkripsi ulang;
+- fitur yang membutuhkan kredensial tersebut (menjalankan analisis ke database sumber
+  melalui `database_connections`, atau memakai kunci API dari tabel `ai_api_keys`) belum
+  aktif — server memakai `DATABASE_URL` dan `AI_API_KEY` dari environment.
+
+Untuk mengaktifkan koneksi dinamis, dekripsi `APP_KEY` harus diimplementasikan dan
+`database_connections` dipakai sebagai sumber koneksi, bukan lagi `DATABASE_URL`.

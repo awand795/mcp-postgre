@@ -1,22 +1,33 @@
-import { formatTime, humanLabel, initials } from "../lib/format";
+import { formatTime, humanLabel } from "../lib/format";
 import type { ChatMessage } from "../lib/types";
-import { ResultTable, ToolStamps } from "./ResultTable";
+import { ResultTable } from "./ResultTable";
 
+/** Menebalkan **...** dan membuang penanda lain agar tidak tampil sebagai karakter mentah. */
 function Inline({ text }: { text: string }) {
-  // Tebalkan **...** dan buang penanda lain agar tidak tampil sebagai karakter mentah.
-  const parts = text.split(/(\*\*[^*]+\*\*)/g).filter((part) => part !== "");
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter((part) => part !== "");
 
   return (
     <>
-      {parts.map((part, index) =>
-        part.startsWith("**") && part.endsWith("**") ? (
-          <strong key={index} className="font-600">
-            {part.slice(2, -2)}
-          </strong>
-        ) : (
-          <span key={index}>{part.replace(/`/g, "")}</span>
-        ),
-      )}
+      {parts.map((part, index) => {
+        if (part.startsWith("**") && part.endsWith("**")) {
+          return (
+            <strong key={index} className="font-semibold text-ink">
+              {part.slice(2, -2)}
+            </strong>
+          );
+        }
+        if (part.startsWith("`") && part.endsWith("`")) {
+          return (
+            <code
+              key={index}
+              className="rounded bg-canvas-deep px-1 py-0.5 font-mono text-[0.85em] text-ink-soft"
+            >
+              {part.slice(1, -1)}
+            </code>
+          );
+        }
+        return <span key={index}>{part}</span>;
+      })}
     </>
   );
 }
@@ -36,15 +47,15 @@ function MarkdownTable({ lines }: { lines: string[] }) {
   const header = splitCells(head);
 
   return (
-    <div className="sheet scroll-thin mt-3 overflow-x-auto">
-      <table className="w-full border-collapse font-mono text-[11px]">
+    <div className="scroll-thin mt-3 overflow-x-auto rounded-xl border border-line">
+      <table className="w-full border-collapse text-[0.8125rem]">
         <thead>
-          <tr className="bg-mist/60">
+          <tr className="bg-canvas-deep/70">
             {header.map((cell, index) => (
               <th
                 key={index}
                 scope="col"
-                className="whitespace-nowrap border-b border-mist-deep px-3 py-1.5 text-left font-500 text-neutral-600"
+                className="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-ink-soft"
               >
                 {humanLabel(cell)}
               </th>
@@ -53,11 +64,11 @@ function MarkdownTable({ lines }: { lines: string[] }) {
         </thead>
         <tbody>
           {body.map((line, rowIndex) => (
-            <tr key={rowIndex} className="border-b border-mist-deep/60 last:border-0">
+            <tr key={rowIndex} className="border-b border-line/60 last:border-0">
               {splitCells(line).map((cell, cellIndex) => (
-                <td key={cellIndex} className="whitespace-nowrap px-3 py-1.5 text-ink">
+                <td key={cellIndex} className="px-3 py-2 whitespace-nowrap text-ink">
                   {cell === "" || cell.toLowerCase() === "null" ? (
-                    <span className="text-neutral-400">null</span>
+                    <span className="text-faint">—</span>
                   ) : (
                     cell
                   )}
@@ -72,7 +83,7 @@ function MarkdownTable({ lines }: { lines: string[] }) {
 }
 
 function TextBlock({ content }: { content: string }) {
-  // Render baris demi baris agar paragraf, daftar, dan tabel tetap terbaca tanpa parser markdown berat.
+  // Baris demi baris agar paragraf, daftar, dan tabel tetap terbaca tanpa parser markdown berat.
   const blocks = content.split(/\n{2,}/).filter((block) => block.trim());
 
   return (
@@ -80,7 +91,6 @@ function TextBlock({ content }: { content: string }) {
       {blocks.map((block, index) => {
         const lines = block.split("\n").filter((line) => line.trim() !== "");
 
-        // Tabel markdown: setiap baris diawali dan diakhiri pipa.
         if (lines.length >= 2 && lines.every((line) => line.trim().startsWith("|"))) {
           return <MarkdownTable key={index} lines={lines} />;
         }
@@ -88,19 +98,36 @@ function TextBlock({ content }: { content: string }) {
         const isList = lines.every((line) => /^\s*([-*]|\d+\.)\s+/.test(line));
 
         if (isList) {
+          const ordered = /^\s*\d+\./.test(lines[0]);
+          const ListTag = ordered ? "ol" : "ul";
           return (
-            <ul key={index} className="mt-2 space-y-1 pl-4">
+            <ListTag
+              key={index}
+              className={`mt-2.5 space-y-1.5 pl-5 text-[0.9375rem] leading-[1.7] ${
+                ordered ? "list-decimal" : "list-disc"
+              }`}
+            >
               {lines.map((line, lineIndex) => (
-                <li key={lineIndex} className="list-disc text-[14.5px] leading-relaxed">
+                <li key={lineIndex}>
                   <Inline text={line.replace(/^\s*([-*]|\d+\.)\s+/, "")} />
                 </li>
               ))}
-            </ul>
+            </ListTag>
+          );
+        }
+
+        const isHeading = /^#{1,4}\s+/.test(lines[0]);
+
+        if (isHeading && lines.length === 1) {
+          return (
+            <h3 key={index} className="mt-4 text-[0.9375rem] font-semibold text-ink first:mt-0">
+              <Inline text={lines[0].replace(/^#{1,4}\s+/, "")} />
+            </h3>
           );
         }
 
         return (
-          <p key={index} className="mt-2 text-[14.5px] leading-[1.65] whitespace-pre-wrap first:mt-0">
+          <p key={index} className="mt-2.5 text-[0.9375rem] leading-[1.7] whitespace-pre-wrap first:mt-0">
             <Inline text={block} />
           </p>
         );
@@ -111,32 +138,18 @@ function TextBlock({ content }: { content: string }) {
 
 export function MessageBubble({
   message,
-  authorName,
   streaming,
 }: {
   message: ChatMessage;
-  authorName: string;
   streaming: boolean;
 }) {
   const isUser = message.role === "user";
 
   if (isUser) {
     return (
-      <article className="flex gap-3">
-        <div
-          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center bg-ink font-mono text-[10px] text-mist"
-          aria-hidden="true"
-        >
-          {initials(authorName)}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="text-[13px] font-600 text-ink">{authorName}</span>
-            <span className="font-mono text-[10px] text-neutral-400">
-              {formatTime(message.createdAt)}
-            </span>
-          </div>
-          <p className="mt-1 text-[14.5px] leading-[1.65] whitespace-pre-wrap text-ink">
+      <article className="flex justify-end">
+        <div className="max-w-[85%] rounded-[1.15rem] rounded-br-md bg-canvas-deep px-4 py-2.5">
+          <p className="text-[0.9375rem] leading-[1.65] whitespace-pre-wrap text-ink">
             {message.content}
           </p>
         </div>
@@ -153,23 +166,26 @@ export function MessageBubble({
   );
 
   return (
-    <article className="border-l-2 border-brass/35 pl-4">
-      <div className="flex items-baseline gap-2">
-        <span className="eyebrow text-brass">darkoai</span>
-        <span className="font-mono text-[10px] text-neutral-400">
-          {formatTime(message.createdAt)}
+    <article>
+      <div className="flex items-center gap-2">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-[0.6875rem] font-bold text-accent-deep">
+          D
         </span>
+        <span className="text-[0.8125rem] font-semibold text-ink">DarkoAI</span>
+        <span className="text-[0.6875rem] text-faint">{formatTime(message.createdAt)}</span>
       </div>
 
       <div className="mt-2 text-ink">
         {message.content ? (
           <TextBlock content={message.content} />
         ) : streaming ? (
-          <p className="caret text-sm text-neutral-500">menyusun jawaban</p>
+          <p className="flex items-center gap-1.5 py-1" aria-label="Sedang menyusun jawaban">
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+          </p>
         ) : null}
       </div>
-
-      <ToolStamps calls={message.toolCalls} />
 
       {queryResults.map((result, index) => (
         <ResultTable key={index} data={result.data as never} />

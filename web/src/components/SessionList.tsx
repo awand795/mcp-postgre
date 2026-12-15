@@ -9,9 +9,10 @@ interface Props {
   activeId: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
+  onClose?: () => void;
 }
 
-export function SessionList({ activeId, onSelect, onNew }: Props) {
+export function SessionList({ activeId, onSelect, onNew, onClose }: Props) {
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -39,7 +40,7 @@ export function SessionList({ activeId, onSelect, onNew }: Props) {
   const remove = useMutation({
     mutationFn: (id: string) => api(`/sessions/${id}`, { method: "DELETE" }),
     onSuccess: () => {
-      push("Obrolan dihapus.", "success");
+      push("Percakapan dihapus.", "success");
       invalidate();
     },
     onError: (err: Error) => push(err.message, "error"),
@@ -50,162 +51,173 @@ export function SessionList({ activeId, onSelect, onNew }: Props) {
       api(`/sessions/${id}`, { method: "PUT", body: JSON.stringify({ title }) }),
     onSuccess: () => {
       setRenaming(null);
-      push("Judul diperbarui.", "success");
       invalidate();
     },
     onError: (err: Error) => push(err.message, "error"),
   });
 
   const items = sessions.data ?? [];
+  const pinned = items.filter((item) => item.is_pinned);
+  const rest = items.filter((item) => !item.is_pinned);
+
+  function commitRename(id: string) {
+    const title = draft.trim();
+    if (title && title.length <= 255) rename.mutate({ id, title });
+    else setRenaming(null);
+  }
+
+  function renderItem(session: SessionSummary) {
+    const isActive = session.id === activeId;
+
+    if (renaming === session.id) {
+      return (
+        <li key={session.id}>
+          <input
+            autoFocus
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => commitRename(session.id)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitRename(session.id);
+              if (event.key === "Escape") setRenaming(null);
+            }}
+            maxLength={255}
+            aria-label="Judul percakapan"
+            className="w-full rounded-lg border border-accent bg-surface px-2 py-1.5 text-[0.8438rem] outline-none"
+          />
+        </li>
+      );
+    }
+
+    return (
+      <li key={session.id}>
+        <div className="session-row" data-active={isActive}>
+          <button
+            type="button"
+            onClick={() => {
+              onSelect(session.id);
+              onClose?.();
+            }}
+            className="min-w-0 flex-1 truncate text-left"
+            title={session.title}
+          >
+            {session.title}
+          </button>
+
+          <span className="session-actions shrink-0">
+            <button
+              type="button"
+              title={session.is_pinned ? "Lepas sematan" : "Sematkan"}
+              aria-label={session.is_pinned ? "Lepas sematan" : "Sematkan"}
+              onClick={() => pin.mutate(session.id)}
+              className={`rounded px-1 text-[0.75rem] leading-none ${
+                session.is_pinned ? "text-accent" : "text-faint hover:text-ink"
+              }`}
+            >
+              {session.is_pinned ? "★" : "☆"}
+            </button>
+            <button
+              type="button"
+              title="Ganti judul"
+              aria-label={`Ganti judul ${session.title}`}
+              onClick={() => {
+                setRenaming(session.id);
+                setDraft(session.title);
+              }}
+              className="rounded px-1 text-[0.75rem] leading-none text-faint hover:text-ink"
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              title="Hapus"
+              aria-label={`Hapus ${session.title}`}
+              onClick={() => remove.mutate(session.id)}
+              className="rounded px-1 text-[0.75rem] leading-none text-faint hover:text-danger"
+            >
+              ✕
+            </button>
+          </span>
+        </div>
+      </li>
+    );
+  }
 
   return (
-    <nav className="flex h-full w-full flex-col bg-white" aria-label="Riwayat obrolan">
-      <div className="border-b border-mist-deep px-3 py-3">
+    <nav className="flex h-full w-full flex-col bg-canvas-deep/60" aria-label="Riwayat percakapan">
+      <div className="px-3 pt-3">
         <button
           type="button"
-          onClick={onNew}
-          className="w-full border border-ink bg-ink px-3 py-2 font-mono text-[11px] tracking-wide text-white uppercase transition-colors hover:bg-ink-soft"
+          onClick={() => {
+            onNew();
+            onClose?.();
+          }}
+          className="flex w-full items-center gap-2 rounded-full bg-surface px-3.5 py-2 text-[0.8125rem] font-semibold text-ink shadow-[0_1px_2px_rgba(26,32,28,0.06)] transition-colors hover:bg-white"
         >
-          + Obrolan baru
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-3.5 w-3.5 text-accent">
+            <path
+              d="M8 3.5v9M3.5 8h9"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+          </svg>
+          Percakapan baru
         </button>
 
         <label htmlFor="session-search" className="sr-only">
-          Cari riwayat
+          Cari percakapan
         </label>
         <input
           id="session-search"
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Cari riwayat…"
-          className="mt-2 w-full border border-mist-deep bg-mist/50 px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-steel"
+          placeholder="Cari"
+          className="mt-2 w-full rounded-full bg-transparent px-3.5 py-1.5 text-[0.8125rem] text-ink outline-none placeholder:text-faint focus:bg-surface"
         />
       </div>
 
-      <div className="scroll-thin flex-1 overflow-y-auto">
-        {sessions.isLoading && (
-          <p className="px-3 py-4 font-mono text-[11px] text-neutral-500">memuat riwayat…</p>
-        )}
+      <div className="scroll-thin mt-1 flex-1 overflow-y-auto px-2 pb-3">
+        {sessions.isLoading && <p className="px-2 py-3 text-[0.8125rem] text-faint">Memuat…</p>}
 
         {sessions.isError && (
-          <p className="px-3 py-4 text-[12px] text-signal">
-            Riwayat tidak bisa dimuat. {(sessions.error as Error).message}
+          <p className="px-2 py-3 text-[0.8125rem] leading-relaxed text-danger">
+            Riwayat gagal dimuat. {(sessions.error as Error).message}
           </p>
         )}
 
         {!sessions.isLoading && items.length === 0 && (
-          <p className="px-3 py-6 text-[12px] leading-relaxed text-neutral-500">
-            {search
-              ? `Tidak ada obrolan yang cocok dengan “${search}”.`
-              : "Belum ada obrolan. Mulai dari pertanyaan pertama Anda."}
+          <p className="px-2 py-4 text-[0.8125rem] leading-relaxed text-faint">
+            {search ? `Tidak ada yang cocok dengan “${search}”.` : "Belum ada percakapan."}
           </p>
         )}
 
-        <ul>
-          {items.map((session) => {
-            const isActive = session.id === activeId;
+        {pinned.length > 0 && (
+          <>
+            <p className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold tracking-wide text-faint uppercase">
+              Disematkan
+            </p>
+            <ul className="space-y-0.5">{pinned.map(renderItem)}</ul>
+          </>
+        )}
 
-            return (
-              <li key={session.id} className="group relative border-b border-mist-deep/60">
-                {renaming === session.id ? (
-                  <form
-                    className="px-3 py-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (draft.trim()) rename.mutate({ id: session.id, title: draft.trim() });
-                    }}
-                  >
-                    <input
-                      autoFocus
-                      value={draft}
-                      maxLength={255}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") setRenaming(null);
-                      }}
-                      aria-label="Judul baru"
-                      className="w-full border border-steel bg-white px-2 py-1 text-[12.5px] outline-none"
-                    />
-                    <div className="mt-1.5 flex gap-2 font-mono text-[10px] uppercase">
-                      <button type="submit" className="text-steel hover:underline">
-                        simpan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRenaming(null)}
-                        className="text-neutral-500 hover:underline"
-                      >
-                        batal
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onSelect(session.id)}
-                    aria-current={isActive ? "true" : undefined}
-                    className={`w-full px-3 py-2.5 text-left transition-colors ${
-                      isActive ? "bg-brass/10" : "hover:bg-mist/70"
-                    }`}
-                  >
-                    <span className="flex items-start gap-1.5">
-                      {session.is_pinned && (
-                        <span
-                          className="mt-0.5 font-mono text-[10px] text-brass"
-                          title="Disematkan"
-                          aria-label="Disematkan"
-                        >
-                          ★
-                        </span>
-                      )}
-                      <span className="line-clamp-2 text-[12.5px] leading-snug text-ink">
-                        {session.title}
-                      </span>
-                    </span>
-                    <span className="mt-1 block font-mono text-[10px] text-neutral-400">
-                      {relativeDay(session.updated_at)}
-                    </span>
-                  </button>
-                )}
+        {rest.length > 0 && (
+          <>
+            {pinned.length > 0 && (
+              <p className="px-2 pt-3 pb-1 text-[0.6875rem] font-semibold tracking-wide text-faint uppercase">
+                Semua
+              </p>
+            )}
+            <ul className="space-y-0.5">{rest.map(renderItem)}</ul>
+          </>
+        )}
 
-                {renaming !== session.id && (
-                  <div className="absolute top-1.5 right-1.5 hidden gap-1 group-hover:flex group-focus-within:flex">
-                    <button
-                      type="button"
-                      title="Sematkan"
-                      aria-label={`Sematkan ${session.title}`}
-                      onClick={() => pin.mutate(session.id)}
-                      className="bg-white/95 px-1 font-mono text-[10px] text-neutral-500 hover:text-brass"
-                    >
-                      ★
-                    </button>
-                    <button
-                      type="button"
-                      title="Ubah judul"
-                      aria-label={`Ubah judul ${session.title}`}
-                      onClick={() => {
-                        setRenaming(session.id);
-                        setDraft(session.title);
-                      }}
-                      className="bg-white/95 px-1 font-mono text-[10px] text-neutral-500 hover:text-ink"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      type="button"
-                      title="Hapus"
-                      aria-label={`Hapus ${session.title}`}
-                      onClick={() => remove.mutate(session.id)}
-                      className="bg-white/95 px-1 font-mono text-[10px] text-neutral-500 hover:text-signal"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        {items.length > 0 && (
+          <p className="px-2 pt-3 text-[0.6875rem] text-faint">
+            {relativeDay(items[0].updated_at)}
+          </p>
+        )}
       </div>
     </nav>
   );

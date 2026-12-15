@@ -104,16 +104,38 @@ pub async fn send(
             assistant_text.push_str(note);
         }
 
-        for step in 0..cfg.max_agent_steps {
+        // Satu langkah tambahan di akhir dipakai khusus untuk menulis jawaban.
+        // Tanpa ini, langkah terakhir habis untuk memanggil tool dan pengguna
+        // tidak pernah menerima kesimpulan.
+        for step in 0..=cfg.max_agent_steps {
             let Some(api_key) = ai_key.as_ref() else { break };
 
-            let body = json!({
-                "model": model_name.as_str(),
-                "messages": history,
-                "tools": tools,
-                "tool_choice": "auto",
-                "stream": false,
-            });
+            let final_step = step == cfg.max_agent_steps;
+
+            let body = if final_step {
+                // Tool dicabut dan model diminta menyimpulkan dari data yang sudah ada.
+                let mut closing = history.clone();
+                closing.push(json!({
+                    "role": "user",
+                    "content": "Berikan jawaban akhir sekarang berdasarkan data yang sudah Anda peroleh. \
+                                Jangan memanggil tool lagi. Ringkas, langsung pada intinya, dan jangan \
+                                mengulang tabel data karena sudah tampil di layar."
+                }));
+
+                json!({
+                    "model": model_name.as_str(),
+                    "messages": closing,
+                    "stream": false,
+                })
+            } else {
+                json!({
+                    "model": model_name.as_str(),
+                    "messages": history,
+                    "tools": tools,
+                    "tool_choice": "auto",
+                    "stream": false,
+                })
+            };
 
             let response = app
                 .http
@@ -164,7 +186,7 @@ pub async fn send(
                 }
             }
 
-            if tool_calls.is_empty() {
+            if tool_calls.is_empty() || final_step {
                 break;
             }
 
@@ -223,11 +245,6 @@ pub async fn send(
             }
 
             history.extend(followup_messages);
-
-            if step + 1 == cfg.max_agent_steps {
-                let note = "\n\n_Batas langkah analisis tercapai._";
-                yield Ok(Event::default().data(json!(ChatChunk { chunk: note }).to_string()));
-            }
         }
 
         // Jawaban kosong tidak disimpan agar riwayat tidak berisi gelembung hampa.

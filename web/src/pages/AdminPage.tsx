@@ -17,29 +17,38 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "pengguna", label: "Pengguna" },
   { id: "peran", label: "Peran" },
-  { id: "basis-data", label: "Basis data" },
+  { id: "basis-data", label: "Sumber data" },
   { id: "model", label: "Model AI" },
 ];
 
 function Row({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-mist-deep/70 py-2 last:border-0">
-      <dt className="text-[13px] text-neutral-600">{label}</dt>
-      <dd className="font-mono text-[13px] text-ink">{value}</dd>
+    <div className="flex items-baseline justify-between gap-4 border-b border-line/70 py-2 last:border-0">
+      <dt className="text-[0.8125rem] text-muted">{label}</dt>
+      <dd className="text-[0.875rem] font-semibold text-ink">{value}</dd>
     </div>
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="sheet p-5">
-      <h2 className="eyebrow">{title}</h2>
+      <h2 className="text-[0.9375rem] font-semibold text-ink">{title}</h2>
+      {description && <p className="mt-1 text-[0.8125rem] text-muted">{description}</p>}
       <div className="mt-3">{children}</div>
     </section>
   );
 }
 
-export function AdminPage() {
+export function AdminPage({ onBack }: { onBack: () => void }) {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("ringkasan");
 
@@ -74,55 +83,70 @@ export function AdminPage() {
   });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-mist">
-      <div className="border-b border-mist-deep bg-white px-4 sm:px-8">
-        <div className="flex items-baseline gap-3 pt-5">
-          <h1 className="font-display text-xl font-600 tracking-tight">Ruang kendali</h1>
-          <span className="font-mono text-[10px] tracking-[0.14em] text-neutral-500 uppercase">
-            {user?.is_super_admin ? "super admin" : "admin"}
-          </span>
-        </div>
-
-        <nav className="mt-4 flex gap-1 overflow-x-auto" aria-label="Bagian admin">
-          {TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              aria-current={tab === item.id ? "page" : undefined}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-2 font-mono text-[11px] tracking-wide uppercase transition-colors ${
-                tab === item.id
-                  ? "border-brass text-ink"
-                  : "border-transparent text-neutral-500 hover:text-ink"
-              }`}
-            >
-              {item.label}
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+      <header className="border-b border-line bg-surface px-4 pt-3 sm:px-8">
+        <div className="mx-auto max-w-4xl">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onBack} className="btn-quiet -ml-1.5">
+              <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4" aria-hidden="true">
+                <path
+                  d="M9.5 4 5.5 8l4 4"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              Kembali
             </button>
-          ))}
-        </nav>
-      </div>
+            <span className="ml-auto chip">
+              {user?.is_super_admin ? "Admin utama" : "Admin"}
+            </span>
+          </div>
+
+          <h1 className="mt-1 text-[1.375rem] font-semibold tracking-tight text-ink">Pengaturan</h1>
+
+          <nav className="mt-3 flex gap-1 overflow-x-auto" aria-label="Bagian pengaturan">
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                aria-current={tab === item.id ? "page" : undefined}
+                className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-[0.8125rem] font-medium transition-colors ${
+                  tab === item.id
+                    ? "border-accent text-ink"
+                    : "border-transparent text-muted hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+      </header>
 
       <div className="scroll-thin flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div className="mx-auto grid max-w-4xl gap-4">
           {tab === "ringkasan" && (
             <>
-              {stats.isLoading && <p className="font-mono text-[11px] text-neutral-500">memuat…</p>}
+              {stats.isLoading && <p className="text-[0.875rem] text-faint">Memuat…</p>}
               {stats.isError && (
-                <p className="text-[13px] text-signal">{(stats.error as Error).message}</p>
+                <p className="text-[0.875rem] text-danger">{(stats.error as Error).message}</p>
               )}
               {stats.data && (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Panel title="aktivitas">
+                  <Panel title="Aktivitas">
                     <dl>
                       <Row label="Pengguna terdaftar" value={stats.data.users} />
-                      <Row label="Sesi obrolan" value={stats.data.sessions} />
+                      <Row label="Percakapan" value={stats.data.sessions} />
                       <Row label="Pesan tersimpan" value={stats.data.messages} />
                     </dl>
                   </Panel>
-                  <Panel title="sumber daya">
+                  <Panel title="Sumber daya">
                     <dl>
-                      <Row label="Koneksi basis data" value={stats.data.databases} />
-                      <Row label="Model AI terdaftar" value={stats.data.ai_models} />
+                      <Row label="Sumber data" value={stats.data.databases} />
+                      <Row label="Model AI" value={stats.data.ai_models} />
                     </dl>
                   </Panel>
                 </div>
@@ -131,35 +155,31 @@ export function AdminPage() {
           )}
 
           {tab === "pengguna" && (
-            <Panel title="daftar pengguna">
-              {users.isLoading && <p className="text-[13px] text-neutral-500">memuat…</p>}
+            <Panel title="Daftar pengguna" description="Siapa saja yang bisa memakai DarkoAI.">
+              {users.isLoading && <p className="text-[0.875rem] text-muted">Memuat…</p>}
               {users.data && (
                 <div className="scroll-thin overflow-x-auto">
-                  <table className="w-full border-collapse text-[13px]">
+                  <table className="w-full border-collapse text-[0.875rem]">
                     <thead>
-                      <tr className="border-b border-mist-deep">
-                        <th className="py-2 pr-3 text-left font-500 text-neutral-600">Nama</th>
-                        <th className="py-2 pr-3 text-left font-500 text-neutral-600">Email</th>
-                        <th className="py-2 pr-3 text-left font-500 text-neutral-600">Peran</th>
-                        <th className="py-2 text-left font-500 text-neutral-600">Dibuat</th>
+                      <tr className="border-b border-line">
+                        <th className="py-2 pr-3 text-left font-semibold text-muted">Nama</th>
+                        <th className="py-2 pr-3 text-left font-semibold text-muted">Email</th>
+                        <th className="py-2 pr-3 text-left font-semibold text-muted">Peran</th>
+                        <th className="py-2 text-left font-semibold text-muted">Bergabung</th>
                       </tr>
                     </thead>
                     <tbody>
                       {users.data.map((item) => (
-                        <tr key={item.id} className="border-b border-mist-deep/60 last:border-0">
+                        <tr key={item.id} className="border-b border-line/60 last:border-0">
                           <td className="py-2 pr-3">
                             <span className="text-ink">{item.name}</span>
                             {item.is_super_admin && (
-                              <span className="stamp stamp-done ml-2">super</span>
+                              <span className="chip chip-accent ml-2">Admin utama</span>
                             )}
                           </td>
-                          <td className="py-2 pr-3 font-mono text-[12px] text-neutral-600">
-                            {item.email}
-                          </td>
-                          <td className="py-2 pr-3 text-neutral-700">{item.role ?? "—"}</td>
-                          <td className="py-2 font-mono text-[12px] text-neutral-500">
-                            {formatDate(item.created_at)}
-                          </td>
+                          <td className="py-2 pr-3 text-muted">{item.email}</td>
+                          <td className="py-2 pr-3 text-ink-soft">{item.role ?? "—"}</td>
+                          <td className="py-2 text-muted">{formatDate(item.created_at)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -170,82 +190,80 @@ export function AdminPage() {
           )}
 
           {tab === "peran" && (
-            <Panel title="peran dan izin">
+            <Panel title="Peran dan akses" description="Peran menentukan data apa yang boleh dilihat.">
               {roles.data && (
                 <ul className="space-y-2">
                   {roles.data.map((role) => (
-                    <li key={role.id} className="border-b border-mist-deep/70 pb-2 last:border-0">
-                      <p className="text-[13px] font-500 text-ink">{role.name}</p>
-                      <p className="mt-0.5 text-[12.5px] text-neutral-600">
-                        {role.description ?? "Tanpa deskripsi."}
+                    <li key={role.id} className="border-b border-line/70 pb-2 last:border-0">
+                      <p className="text-[0.875rem] font-semibold text-ink">{role.name}</p>
+                      <p className="mt-0.5 text-[0.8125rem] text-muted">
+                        {role.description ?? "Tanpa keterangan."}
                       </p>
                     </li>
                   ))}
                 </ul>
               )}
               {roles.data?.length === 0 && (
-                <p className="text-[13px] text-neutral-500">Belum ada peran terdaftar.</p>
+                <p className="text-[0.875rem] text-muted">Belum ada peran.</p>
               )}
             </Panel>
           )}
 
           {tab === "basis-data" && (
-            <Panel title="koneksi basis data">
+            <Panel
+              title="Sumber data"
+              description="Tempat DarkoAI mengambil angka untuk menjawab pertanyaan."
+            >
               {databases.data && (
                 <ul className="space-y-3">
                   {databases.data.map((db) => (
-                    <li key={db.id} className="border-b border-mist-deep/70 pb-3 last:border-0">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-[13px] font-500 text-ink">{db.name}</span>
-                        <span className="stamp text-steel">{db.driver}</span>
-                        {db.is_default && <span className="stamp stamp-done">default</span>}
-                        {!db.is_active && <span className="stamp stamp-error">nonaktif</span>}
+                    <li key={db.id} className="border-b border-line/70 pb-3 last:border-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[0.875rem] font-semibold text-ink">{db.name}</span>
+                        {db.is_default && <span className="chip chip-accent">Utama</span>}
+                        {!db.is_active && <span className="chip chip-danger">Nonaktif</span>}
                       </div>
-                      <p className="mt-1 font-mono text-[11.5px] text-neutral-600">
-                        {db.host ?? "tunnel"} · {db.database}
+                      <p className="mt-1 text-[0.8125rem] text-muted">
+                        {db.host ?? "Terhubung lewat terowongan aman"} · {db.database}
                       </p>
                     </li>
                   ))}
                 </ul>
               )}
               {databases.data?.length === 0 && (
-                <p className="text-[13px] text-neutral-500">Belum ada koneksi terdaftar.</p>
+                <p className="text-[0.875rem] text-muted">Belum ada sumber data.</p>
               )}
-              <p className="mt-3 font-mono text-[10.5px] leading-relaxed text-neutral-500">
-                Kredensial tidak pernah dikirim ke peramban. Pengelolaan password dilakukan
-                langsung di server.
+              <p className="mt-3 text-[0.75rem] leading-relaxed text-faint">
+                Kata sandi sumber data tidak pernah dikirim ke peramban.
               </p>
             </Panel>
           )}
 
           {tab === "model" && (
-            <Panel title="model ai">
+            <Panel title="Model AI" description="Mesin yang menyusun jawaban.">
               {models.data && (
                 <ul className="space-y-2">
                   {models.data.map((model) => (
                     <li
                       key={model.id}
-                      className="flex flex-wrap items-baseline gap-2 border-b border-mist-deep/70 pb-2 last:border-0"
+                      className="flex flex-wrap items-center gap-2 border-b border-line/70 pb-2 last:border-0"
                     >
-                      <span className="text-[13px] text-ink">
+                      <span className="text-[0.875rem] text-ink">
                         {model.display_name || model.model_name}
                       </span>
-                      <span className="font-mono text-[11px] text-neutral-500">
-                        {model.model_name}
-                      </span>
-                      <span className="stamp text-steel">{model.provider}</span>
+                      <span className="text-[0.75rem] text-faint">{model.provider}</span>
                       {model.is_active ? (
-                        <span className="stamp stamp-done">aktif</span>
+                        <span className="chip chip-accent">Aktif</span>
                       ) : (
-                        <span className="stamp text-neutral-500">nonaktif</span>
+                        <span className="chip">Nonaktif</span>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
               {models.data?.length === 0 && (
-                <p className="text-[13px] text-neutral-500">
-                  Belum ada model terdaftar. Chatbot memerlukan minimal satu model aktif.
+                <p className="text-[0.875rem] text-muted">
+                  Belum ada model. DarkoAI butuh minimal satu model aktif.
                 </p>
               )}
             </Panel>

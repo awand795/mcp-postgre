@@ -78,7 +78,7 @@ impl Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .filter(|steps: &usize| *steps > 0 && *steps <= 24)
-                .unwrap_or(6),
+                .unwrap_or(8),
         })
     }
 }

@@ -7,11 +7,12 @@ interface Props {
   stage: string | null;
 }
 
-const HINTS = [
-  "Penjualan per cabang bulan lalu",
-  "Top 10 produk paling laku",
-  "Tren transaksi 6 bulan terakhir",
+/** Kalimat pemicu singkat — ditulis seperti orang bertanya, bukan seperti label fitur. */
+export const STARTERS = [
+  "Penjualan bulan lalu per cabang",
+  "Produk paling laku tahun ini",
   "Pelanggan dengan piutang terbesar",
+  "Tren penjualan enam bulan terakhir",
 ];
 
 export function Composer({ onSend, onStop, streaming, stage }: Props) {
@@ -22,7 +23,7 @@ export function Composer({ onSend, onStop, streaming, stage }: Props) {
     const area = areaRef.current;
     if (!area) return;
     area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, 168)}px`;
+    area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
   }, [value]);
 
   function submit() {
@@ -32,74 +33,74 @@ export function Composer({ onSend, onStop, streaming, stage }: Props) {
   }
 
   return (
-    <div className="border-t border-mist-deep bg-white px-4 py-3 sm:px-6">
-      {stage && (
-        <p className="mb-2 flex items-center gap-2 font-mono text-[10px] tracking-wide text-steel uppercase">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-steel" />
-          {stage}
+    <div className="px-4 pb-4 sm:px-6">
+      <div className="mx-auto w-full max-w-3xl">
+        {stage && streaming && (
+          <p className="mb-2 flex items-center gap-2 pl-1 text-[0.8125rem] text-muted" aria-live="polite">
+            <span className="flex gap-1">
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+            </span>
+            {stage}
+          </p>
+        )}
+
+        <div className="flex items-end gap-2 rounded-[1.6rem] border border-line bg-surface px-2 py-2 shadow-[0_1px_2px_rgba(26,32,28,0.04)] transition-shadow focus-within:border-accent/50 focus-within:shadow-[0_2px_12px_rgba(31,111,79,0.1)]">
+          <label htmlFor="composer" className="sr-only">
+            Tulis pertanyaan
+          </label>
+          <textarea
+            id="composer"
+            ref={areaRef}
+            rows={1}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            placeholder="Tanya apa saja tentang data Anda"
+            className="composer-input max-h-50 px-2.5 py-2 text-[0.9375rem] placeholder:text-faint"
+          />
+
+          {streaming ? (
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Hentikan jawaban"
+              title="Hentikan"
+              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink text-white transition-opacity hover:opacity-85"
+            >
+              <span className="block h-2.5 w-2.5 rounded-[2px] bg-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={submit}
+              disabled={!value.trim()}
+              aria-label="Kirim pertanyaan"
+              title="Kirim"
+              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors hover:bg-accent-deep disabled:bg-line disabled:text-faint"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="h-4 w-4">
+                <path
+                  d="M10 15.5V4.5M10 4.5 5 9.5M10 4.5l5 5"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
+        </div>
+
+        <p className="mt-2 text-center text-[0.6875rem] text-faint">
+          DarkoAI dapat keliru. Periksa angka penting sebelum mengambil keputusan.
         </p>
-      )}
-
-      <div className="flex items-end gap-2 border border-mist-deep bg-mist/40 px-3 py-2 focus-within:border-steel">
-        <label htmlFor="composer" className="sr-only">
-          Tulis pertanyaan
-        </label>
-        <textarea
-          id="composer"
-          ref={areaRef}
-          rows={1}
-          value={value}
-          disabled={streaming}
-          onChange={(event) => setValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          placeholder={streaming ? "Menunggu jawaban selesai…" : "Tanya apa saja tentang data Anda"}
-          className="composer-input max-h-42 text-[14.5px] placeholder:text-neutral-400 disabled:opacity-60"
-        />
-
-        {streaming ? (
-          <button
-            type="button"
-            onClick={onStop}
-            className="shrink-0 border border-signal px-3 py-1.5 font-mono text-[11px] tracking-wide text-signal uppercase transition-colors hover:bg-signal hover:text-white"
-          >
-            Hentikan
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!value.trim()}
-            className="shrink-0 bg-ink px-3.5 py-1.5 font-mono text-[11px] tracking-wide text-white uppercase transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:bg-neutral-300"
-          >
-            Kirim
-          </button>
-        )}
-      </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-neutral-500">
-        <span>
-          <kbd className="border border-mist-deep bg-white px-1">Enter</kbd> kirim ·{" "}
-          <kbd className="border border-mist-deep bg-white px-1">Shift + Enter</kbd> baris baru
-        </span>
-        {value.length === 0 && (
-          <span className="hidden gap-2 sm:flex">
-            {HINTS.slice(0, 2).map((hint) => (
-              <button
-                key={hint}
-                type="button"
-                onClick={() => setValue(hint)}
-                className="underline decoration-dotted underline-offset-2 hover:text-ink"
-              >
-                {hint}
-              </button>
-            ))}
-          </span>
-        )}
       </div>
     </div>
   );

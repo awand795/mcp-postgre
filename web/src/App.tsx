@@ -1,12 +1,25 @@
 import { useState } from "react";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { ToastProvider } from "./components/ToastProvider";
-import { Toaster, TopBar } from "./components/Chrome";
+import { Toaster } from "./components/Chrome";
 import { LoginPage } from "./pages/LoginPage";
 import { ChatPage } from "./pages/ChatPage";
 import { AdminPage } from "./pages/AdminPage";
 
 type View = "chat" | "admin";
+
+function Loading() {
+  return (
+    <div className="flex min-h-full items-center justify-center bg-canvas">
+      <span className="flex items-center gap-2 text-[0.875rem] text-faint">
+        <span className="typing-dot" />
+        <span className="typing-dot" />
+        <span className="typing-dot" />
+        Memuat
+      </span>
+    </div>
+  );
+}
 
 function Shell() {
   const { user, loading } = useAuth();
@@ -16,16 +29,7 @@ function Shell() {
     return params.get("chat");
   });
 
-  if (loading) {
-    return (
-      <div className="flex min-h-full items-center justify-center bg-mist">
-        <p className="font-mono text-[11px] tracking-[0.16em] text-neutral-500 uppercase">
-          memuat sesi…
-        </p>
-      </div>
-    );
-  }
-
+  if (loading) return <Loading />;
   if (!user) return <LoginPage />;
 
   function changeSession(id: string | null) {
@@ -40,40 +44,15 @@ function Shell() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar />
-
-      {isAdmin && (
-        <nav
-          className="flex items-center gap-1 border-b border-mist-deep bg-white px-4 sm:px-6"
-          aria-label="Navigasi utama"
-        >
-          {(
-            [
-              { id: "chat", label: "Analisis" },
-              { id: "admin", label: "Kendali" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setView(item.id)}
-              aria-current={view === item.id ? "page" : undefined}
-              className={`-mb-px border-b-2 px-3 py-2 font-mono text-[11px] tracking-wide uppercase transition-colors ${
-                view === item.id
-                  ? "border-brass text-ink"
-                  : "border-transparent text-neutral-500 hover:text-ink"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      )}
-
       {view === "admin" && isAdmin ? (
-        <AdminPage />
+        <AdminPage onBack={() => setView("chat")} />
       ) : (
-        <ChatPage activeSession={activeSession} onSessionChange={changeSession} />
+        <ChatPage
+          activeSession={activeSession}
+          onSessionChange={changeSession}
+          canAdmin={isAdmin}
+          onOpenAdmin={() => setView("admin")}
+        />
       )}
 
       <Toaster />

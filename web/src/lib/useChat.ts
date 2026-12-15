@@ -6,6 +6,16 @@ import type { ChatMessage, ToolCall } from "../lib/types";
 let counter = 0;
 const nextId = () => `m${++counter}`;
 
+/**
+ * Status internal server diterjemahkan ke kalimat yang dimengerti pemakai.
+ * Nama tool, SQL, dan istilah teknis tidak pernah tampil di layar.
+ */
+const STAGE_LABELS: Record<string, string> = {
+  running: "Mencari datanya…",
+  success: "Menyusun jawaban…",
+  error: "Menyesuaikan cara pengambilan data…",
+};
+
 export function useChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -76,7 +86,7 @@ export function useChat() {
 
       setMessages((current) => [...current, userMessage, assistantMessage]);
       setStreaming(true);
-      setStage("Menghubungi model…");
+      setStage("Membaca pertanyaan Anda…");
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -103,7 +113,7 @@ export function useChat() {
           }
 
           if (event.status === "thinking") {
-            setStage("Menyusun rencana analisis…");
+            setStage("Menyiapkan jawaban…");
           }
 
           if (typeof event.chunk === "string" && event.chunk.length > 0) {
@@ -114,7 +124,7 @@ export function useChat() {
 
           if (event.tool_call && typeof event.tool_call === "object") {
             const call = event.tool_call as unknown as ToolCall;
-            setStage(`${call.name} · ${call.status}`);
+            setStage(STAGE_LABELS[call.status] ?? "Memproses…");
 
             patchAssistant((message) => {
               const existing = message.toolCalls.findIndex((item) => item.id === call.id);

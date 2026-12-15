@@ -1,138 +1,120 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
 
+/**
+ * Tanda merek: satu garis yang naik lalu mendatar — pertanyaan yang berakhir
+ * pada angka. Dipakai hemat, hanya di halaman masuk dan kepala percakapan.
+ */
+export function BrandMark({ className = "h-6 w-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M3 19.5 9.2 11l4.1 4.6L21 4.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="9.2" cy="11" r="1.9" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function LoginPage() {
   const { signIn, error } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setLocalError(null);
+    if (submitting) return;
     setSubmitting(true);
     try {
       await signIn(email, password);
     } catch {
-      // pesan sudah diteruskan lewat auth.error
+      // pesan kegagalan sudah disiapkan oleh auth.error
     } finally {
       setSubmitting(false);
     }
   }
 
-  const message = localError ?? error;
-
   return (
-    <div className="grid min-h-full lg:grid-cols-[1.05fr_1fr]">
-      {/* Kolom kiri: pernyataan, bukan ilustrasi SaaS. */}
-      <aside className="relative hidden flex-col justify-between bg-ink px-12 py-10 text-mist lg:flex">
-        <div className="flex items-baseline gap-3">
-          <span className="font-display text-lg font-700 tracking-tight text-white">DarkoAI</span>
-          <span className="font-mono text-[11px] tracking-[0.18em] text-neutral-500 uppercase">
-            ruang analis
-          </span>
-        </div>
+    <div className="flex min-h-full flex-col bg-canvas">
+      <main className="flex flex-1 items-center justify-center px-5 py-12">
+        <div className="w-full max-w-[26rem]">
+          <div className="flex items-center justify-center gap-2 text-accent">
+            <BrandMark className="h-7 w-7" />
+            <span className="text-[1.35rem] font-bold tracking-tight text-ink">DarkoAI</span>
+          </div>
 
-        <div className="max-w-md">
-          <p className="font-mono text-[11px] tracking-[0.18em] text-brass uppercase">
-            Basis data operasional
-          </p>
-          <h1 className="mt-4 font-display text-[clamp(2rem,3.4vw,2.9rem)] leading-[1.08] font-600 text-white">
-            Pertanyaan Anda diterjemahkan menjadi query, bukan tebakan.
+          <h1 className="mt-8 text-center text-[1.6rem] leading-tight font-semibold text-ink">
+            Selamat datang kembali
           </h1>
-          <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-neutral-400">
-            Setiap angka yang muncul membawa jejak: tabel mana yang dibaca, SQL apa yang
-            dijalankan, dan berapa baris yang dikembalikan.
-          </p>
-        </div>
-
-        <dl className="grid grid-cols-3 gap-6 border-t border-ink-line pt-6 font-mono text-[11px]">
-          <div>
-            <dt className="tracking-[0.14em] text-neutral-500 uppercase">Langkah</dt>
-            <dd className="mt-1 text-sm text-mist">Skema → SQL → Bukti</dd>
-          </div>
-          <div>
-            <dt className="tracking-[0.14em] text-neutral-500 uppercase">Akses</dt>
-            <dd className="mt-1 text-sm text-mist">Per peran</dd>
-          </div>
-          <div>
-            <dt className="tracking-[0.14em] text-neutral-500 uppercase">SQL</dt>
-            <dd className="mt-1 text-sm text-mist">Baca saja</dd>
-          </div>
-        </dl>
-      </aside>
-
-      {/* Kolom kanan: formulir. */}
-      <main className="flex items-center justify-center bg-mist px-6 py-14">
-        <div className="w-full max-w-sm">
-          <div className="lg:hidden">
-            <span className="font-display text-lg font-700 tracking-tight">DarkoAI</span>
-          </div>
-
-          <h2 className="mt-6 font-display text-2xl font-600 tracking-tight lg:mt-0">
-            Masuk ke ruang kerja
-          </h2>
-          <p className="mt-2 text-sm text-neutral-600">
-            Gunakan akun yang diberikan administrator.
+          <p className="mt-2 text-center text-[0.9375rem] text-muted">
+            Masuk untuk bertanya tentang data Anda.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
             <div>
-              <label
-                htmlFor="email"
-                className="eyebrow block"
-              >
+              <label htmlFor="email" className="mb-1.5 block text-[0.8125rem] font-medium text-ink-soft">
                 Email
               </label>
               <input
                 id="email"
+                name="email"
                 type="email"
                 autoComplete="username"
                 required
+                autoFocus
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="mt-2 w-full border border-mist-deep bg-white px-3 py-2.5 text-sm outline-none transition-colors focus:border-steel"
+                className="field"
                 placeholder="nama@perusahaan.co.id"
               />
             </div>
 
             <div>
-              <label htmlFor="password" className="eyebrow block">
-                Password
-              </label>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <label htmlFor="password" className="text-[0.8125rem] font-medium text-ink-soft">
+                  Kata sandi
+                </label>
+                <a
+                  href="/forgot-password"
+                  className="text-[0.8125rem] text-muted underline-offset-2 hover:text-accent hover:underline"
+                >
+                  Lupa?
+                </a>
+              </div>
               <input
                 id="password"
+                name="password"
                 type="password"
                 autoComplete="current-password"
                 required
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="mt-2 w-full border border-mist-deep bg-white px-3 py-2.5 text-sm outline-none transition-colors focus:border-steel"
+                className="field"
                 placeholder="••••••••"
               />
             </div>
 
-            {message && (
+            {error && (
               <p
                 role="alert"
-                className="border-l-2 border-signal bg-signal/5 px-3 py-2 text-sm text-signal"
+                className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[0.875rem] leading-snug text-danger"
               >
-                {message}
+                {error}
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full bg-ink px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? "Memeriksa akun…" : "Masuk"}
+            <button type="submit" disabled={submitting} className="btn-primary w-full">
+              {submitting ? "Memeriksa…" : "Masuk"}
             </button>
           </form>
 
-          <p className="mt-6 text-xs leading-relaxed text-neutral-500">
-            Lupa password? Hubungi administrator sistem untuk penyetelan ulang.
+          <p className="mt-6 text-center text-[0.8125rem] leading-relaxed text-faint">
+            Belum punya akun? Hubungi admin perusahaan Anda.
           </p>
         </div>
       </main>
