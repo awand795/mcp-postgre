@@ -2,6 +2,8 @@ mod admin;
 mod auth;
 mod chat;
 mod config;
+mod crypt;
+mod datasource;
 mod error;
 mod sessions;
 mod state;

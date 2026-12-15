@@ -41,8 +41,8 @@ migrations/          Skema SQL untuk database aplikasi
    ```
 
    `0002_parity.sql` bersifat idempoten, jadi aman dijalankan pada database yang sudah berisi
-   data dari aplikasi Laravel. Kolom terenkripsi Laravel (kata sandi koneksi, kunci API) tetap
-   tersimpan apa adanya; lihat bagian *Rahasia terenkripsi*.
+   data dari aplikasi Laravel. Kolom terenkripsi Laravel (kata sandi koneksi, kunci API)
+   dibaca apa adanya asalkan `APP_KEY` sama; lihat bagian *Rahasia terenkripsi*.
 
 2. **Buat akun administrator pertama.** Hash dihasilkan bcrypt; ganti nilai di bawah.
 
@@ -62,6 +62,8 @@ migrations/          Skema SQL untuk database aplikasi
 
    Wajib diisi: `DATABASE_URL`, `JWT_SECRET`, `AI_API_KEY`.
    Bila tabel aplikasi berada di skema khusus, isi juga `DATABASE_SCHEMA`.
+   Agar kata sandi koneksi dan kunci API yang tersimpan aplikasi lama bisa dibaca, isi
+   `APP_KEY` dengan nilai yang **sama persis** seperti di `.env` Laravel.
 
 4. **Build frontend.**
 
@@ -152,25 +154,30 @@ sungguhan), kepemilikan sesi, konkurensi, dan penyajian SPA. Butuh server berjal
 ## Status pengerjaan
 
 **Sudah berjalan:** autentikasi, chatbot dengan streaming dan tool-calling, riwayat sesi
-(semat, ganti judul, hapus, cari), serta halaman pengaturan (statistik, pengguna, peran,
-sumber data, model AI).
+(semat, ganti judul, hapus, cari), analisis ke database sumber pilihan pengguna, serta
+halaman pengaturan (statistik, pengguna, peran, sumber data, model AI).
 
 **Skema database:** paritas penuh dengan Laravel — 23 tabel, 16 foreign key, seluruh kolom
 dan index. Lihat `migrations/0002_parity.sql`.
 
 **Belum diport:** editor izin tabel per peran, CRUD koneksi database dengan terowongan SSH,
-manajemen kunci API AI, ekspor/impor Excel, dan halaman panduan.
+driver selain PostgreSQL, manajemen kunci API AI, ekspor/impor Excel, dan halaman panduan.
 
 ### Rahasia terenkripsi
 
 Laravel menyimpan `database_connections.password`, `ssh_password`, `ssh_private_key`, dan
 `ai_api_keys.api_key` sebagai ciphertext `APP_KEY` (AES-256-CBC, payload base64 berisi
-`iv`, `value`, dan `mac`). Server Rust **tidak mendekripsi** nilai tersebut, sehingga:
+`iv`, `value`, dan `mac`). Server Rust membaca format yang sama: `crates/api/src/crypt.rs`
+memeriksa `mac` (HMAC-SHA256 atas `iv` dan `value` dalam bentuk base64), membuka AES-256-CBC,
+lalu melepas pembungkusan serialisasi PHP. Kunci diambil dari `APP_KEY` yang sama seperti
+Laravel, sehingga data lama langsung terpakai tanpa enkripsi ulang.
 
-- data lama tetap utuh dan tidak perlu dienkripsi ulang;
-- fitur yang membutuhkan kredensial tersebut (menjalankan analisis ke database sumber
-  melalui `database_connections`, atau memakai kunci API dari tabel `ai_api_keys`) belum
-  aktif — server memakai `DATABASE_URL` dan `AI_API_KEY` dari environment.
+Akibatnya analisis memakai sumber data yang dipilih di menu **Database**, bukan `DATABASE_URL`:
 
-Untuk mengaktifkan koneksi dinamis, dekripsi `APP_KEY` harus diimplementasikan dan
-`database_connections` dipakai sebagai sumber koneksi, bukan lagi `DATABASE_URL`.
+- `database_connections` dengan `is_active = true` menjadi sumber data; kolom `schema`
+  dipakai sebagai `search_path` seperti pada Laravel;
+- kata sandi didekripsi saat koneksi dibentuk dan tidak pernah dikirim ke browser;
+- bila belum ada koneksi aktif, sistem memakai `DATABASE_URL` agar tetap berjalan.
+
+Saat ini hanya driver PostgreSQL yang didukung. Driver lain (MySQL, SQL Server, dan
+ClickHouse) maupun terowongan SSH belum diport.

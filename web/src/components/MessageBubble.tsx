@@ -188,7 +188,15 @@ export function MessageBubble({
       </div>
 
       {queryResults.map((result, index) => (
-        <ResultTable key={index} data={result.data as never} />
+        <ResultTable
+          key={index}
+          data={{
+            ...(result.data as { columns: string[]; rows: (string | number | null)[][] }),
+            // Metadata uang biasanya menempel di hasil tool, bukan di dalam datanya.
+            currency_columns: result.currency_columns ?? [],
+          }}
+          label={result.label}
+        />
       ))}
     </article>
   );

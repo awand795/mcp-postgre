@@ -14,6 +14,8 @@ pub struct Config {
     pub ai_api_key: Option<String>,
     pub max_rows: i64,
     pub max_agent_steps: usize,
+    /// `APP_KEY` Laravel. Dipakai untuk mendekripsi kredensial di `database_connections`.
+    pub app_key: Option<String>,
 }
 
 impl Config {
@@ -79,6 +81,7 @@ impl Config {
                 .and_then(|v| v.parse().ok())
                 .filter(|steps: &usize| *steps > 0 && *steps <= 24)
                 .unwrap_or(8),
+            app_key: env::var("APP_KEY").ok().filter(|s| !s.trim().is_empty()),
         })
     }
 }

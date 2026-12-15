@@ -5,10 +5,13 @@ use crate::{error::AppError, state::AppState};
 /// Baris kolom: schema, nama kolom, tipe data, boleh null, nilai bawaan.
 type ColumnRow = (String, String, String, Option<String>, Option<String>);
 
-pub fn system_prompt(state: &AppState) -> String {
+/// Prompt sistem. `source_label` adalah nama sumber data yang sedang dianalisis,
+/// supaya model bisa menyebut asal angkanya dengan bahasa bisnis.
+pub fn system_prompt(state: &AppState, source_label: &str) -> String {
     format!(
         "Anda adalah DarkoAI, analis data untuk tim bisnis.\n\
          Anda menjawab dalam bahasa yang sama dengan pertanyaan pengguna, dengan bahasa sehari-hari yang dipakai orang bisnis.\n\
+         Data yang Anda analisis berasal dari sumber data \"{source_label}\".\n\
          Gunakan tool yang tersedia untuk memeriksa struktur data sebelum menulis SQL.\n\
          Hanya jalankan SELECT. Batas baris per query: {}.\n\
          \n\
@@ -29,6 +32,11 @@ pub fn system_prompt(state: &AppState) -> String {
            tetap tidak ada rujukannya, tampilkan kode apa adanya sambil menjelaskan artinya secara\n\
            hati-hati sebagai asumsi.\n\
          - Beri nama kolom hasil dalam bahasa manusia (mis. \"Nama\", \"Peran\"), bukan nama kolom mentah.\n\
+         - Bedakan jumlah unit dan nilai uang. Jika tabel punya kolom jumlah/banyaknya barang dan\n\
+           kolom nilai/total/harga, pertanyaan tentang penjualan, pendapatan, omzet, atau nilai\n\
+           harus memakai kolom nilainya, bukan kolom jumlah unit. Bila ragu, periksa dulu struktur\n\
+           tabelnya. Sebutkan satuan pada jawaban (mis. \"dalam rupiah\" atau \"unit\").\n\
+         - Jangan pernah menyajikan angka tanpa satuan yang jelas pada pertanyaan tentang uang.\n\
          - Jangan menyebut istilah teknis seperti query, SQL, skema, schema, tabel, kolom, atau tool\n\
            di dalam jawaban. Pengguna hanya perlu tahu maknanya. Boleh menyebut nama sumber data\n\
            seperti \"data penjualan\" agar jelas asal angkanya.\n\
@@ -105,35 +113,36 @@ pub fn tool_definitions() -> Value {
 
 pub async fn execute(
     state: &AppState,
+    pool: &sqlx::PgPool,
     args: &Value,
     name: &str,
 ) -> Result<(Value, String), AppError> {
     match name {
-        "list_schemas" => list_schemas(state).await,
+        "list_schemas" => list_schemas(pool).await,
         "search_tables" => {
             let keyword = args["keyword"].as_str().unwrap_or("").trim().to_string();
-            search_tables(state, &keyword).await
+            search_tables(pool, &keyword).await
         }
         "describe_table" => {
             let table = args["table"].as_str().unwrap_or("").trim().to_string();
             let schema = args["schema"].as_str().map(|s| s.to_string());
-            describe_table(state, schema, &table).await
+            describe_table(pool, schema, &table).await
         }
         "run_sql" => {
             let sql = args["sql"].as_str().unwrap_or("").trim().to_string();
-            run_sql(state, &sql).await
+            run_sql(state, pool, &sql).await
         }
         other => Err(AppError::BadRequest(format!("Tool tidak dikenal: {other}"))),
     }
 }
 
-async fn list_schemas(state: &AppState) -> Result<(Value, String), AppError> {
+async fn list_schemas(pool: &sqlx::PgPool) -> Result<(Value, String), AppError> {
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT schema_name FROM information_schema.schemata
          WHERE schema_name NOT IN ('pg_catalog','information_schema','pg_toast')
          ORDER BY schema_name",
     )
-    .fetch_all(&state.db)
+    .fetch_all(pool)
     .await?;
 
     let names: Vec<String> = rows.into_iter().map(|(s,)| s).collect();
@@ -141,7 +150,7 @@ async fn list_schemas(state: &AppState) -> Result<(Value, String), AppError> {
     Ok((json!({ "schemas": names }), summary))
 }
 
-async fn search_tables(state: &AppState, keyword: &str) -> Result<(Value, String), AppError> {
+async fn search_tables(pool: &sqlx::PgPool, keyword: &str) -> Result<(Value, String), AppError> {
     if keyword.is_empty() {
         return Err(AppError::BadRequest("Kata kunci wajib diisi.".into()));
     }
@@ -157,7 +166,7 @@ async fn search_tables(state: &AppState, keyword: &str) -> Result<(Value, String
          LIMIT 40",
     )
     .bind(&pattern)
-    .fetch_all(&state.db)
+    .fetch_all(pool)
     .await?;
 
     let matches: Vec<Value> = rows
@@ -172,7 +181,7 @@ async fn search_tables(state: &AppState, keyword: &str) -> Result<(Value, String
 }
 
 async fn describe_table(
-    state: &AppState,
+    pool: &sqlx::PgPool,
     schema: Option<String>,
     table: &str,
 ) -> Result<(Value, String), AppError> {
@@ -188,7 +197,7 @@ async fn describe_table(
     )
     .bind(table)
     .bind(schema.clone())
-    .fetch_all(&state.db)
+    .fetch_all(pool)
     .await?;
 
     if rows.is_empty() {
@@ -262,31 +271,108 @@ pub fn guard_sql(sql: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppError> {
+/// Tipe yang bisa dibaca langsung tanpa perlakuan khusus.
+fn supported_directly(type_name: &str) -> bool {
+    matches!(
+        type_name,
+        "INT2"
+            | "INT4"
+            | "INT8"
+            | "FLOAT4"
+            | "FLOAT8"
+            | "BOOL"
+            | "TEXT"
+            | "VARCHAR"
+            | "BPCHAR"
+            | "NAME"
+            | "DATE"
+            | "TIMESTAMP"
+            | "TIMESTAMPTZ"
+    )
+}
+
+/// Tipe angka yang perlu diubah ke pecahan agar bisa ditampilkan sebagai angka.
+fn is_money_like(type_name: &str) -> bool {
+    matches!(type_name, "NUMERIC" | "MONEY")
+}
+
+/// Mengutip nama kolom agar aman dipakai di SQL.
+fn quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+async fn run_sql(
+    state: &AppState,
+    pool: &sqlx::PgPool,
+    sql: &str,
+) -> Result<(Value, String), AppError> {
+    use sqlx::{Column, Executor, TypeInfo};
+
     let safe = guard_sql(sql)?;
-    let limited = format!(
+    let wrapped = format!(
         "SELECT * FROM ({safe}) AS ai_result LIMIT {}",
         state.config.max_rows
     );
 
-    let rows: Vec<sqlx::postgres::PgRow> = sqlx::query(&limited)
-        .fetch_all(&state.db)
+    // Satu koneksi dipakai untuk membaca tipe kolom lalu mengambil barisnya agar
+    // tipe yang terlihat benar-benar sama dengan yang dikembalikan.
+    let mut conn = pool
+        .acquire()
         .await
         .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
 
-    let mut columns: Vec<String> = Vec::new();
-    if let Some(first) = rows.first() {
-        use sqlx::{Column, Row};
-        columns = first
-            .columns()
-            .iter()
-            .map(|c| c.name().to_string())
-            .collect();
+    // Tipe kolom dibaca lebih dulu. Tanpa ini, kolom NUMERIC (uang) gagal didekode
+    // dan tampil kosong, padahal angkanya ada.
+    let described = conn
+        .describe(wrapped.as_str())
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
+
+    let plan: Vec<(String, String)> = described
+        .columns()
+        .iter()
+        .map(|c| (c.name().to_string(), c.type_info().name().to_string()))
+        .collect();
+
+    if plan.is_empty() {
+        return Ok((
+            json!({ "columns": [], "rows": [], "row_count": 0, "sql": safe }),
+            "0 baris dikembalikan".to_string(),
+        ));
     }
+
+    let projections: Vec<String> = plan
+        .iter()
+        .map(|(name, type_name)| {
+            let ident = quote_ident(name);
+            if is_money_like(type_name) {
+                format!("CAST({ident} AS float8) AS {ident}")
+            } else if supported_directly(type_name) {
+                ident
+            } else {
+                // Tipe lain (tanggal khusus, enumerasi, larik, bytea) ditampilkan
+                // sebagai teks supaya isinya tidak hilang.
+                format!("CAST({ident} AS text) AS {ident}")
+            }
+        })
+        .collect();
+
+    let projected = format!(
+        "SELECT {} FROM ({safe}) AS ai_result LIMIT {}",
+        projections.join(", "),
+        state.config.max_rows
+    );
+
+    let rows: Vec<sqlx::postgres::PgRow> = sqlx::query(&projected)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
+
+    let columns: Vec<String> = plan.iter().map(|(name, _)| name.clone()).collect();
 
     let mut data: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
     for row in &rows {
-        use sqlx::{Row, TypeInfo, ValueRef};
+        use sqlx::{Row, ValueRef};
         let mut cells = Vec::with_capacity(columns.len());
         for index in 0..row.columns().len() {
             let raw = match row.try_get_raw(index) {
@@ -308,7 +394,7 @@ async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppErro
                 "INT4" => row.try_get::<i32, _>(index).map(|v| json!(v)),
                 "INT8" => row.try_get::<i64, _>(index).map(|v| json!(v)),
                 "FLOAT4" => row.try_get::<f32, _>(index).map(|v| json!(v)),
-                "FLOAT8" | "NUMERIC" => row.try_get::<f64, _>(index).map(|v| json!(v)),
+                "FLOAT8" => row.try_get::<f64, _>(index).map(|v| json!(v)),
                 "BOOL" => row.try_get::<bool, _>(index).map(|v| json!(v)),
                 "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => row
                     .try_get::<chrono::NaiveDateTime, _>(index)
@@ -336,8 +422,48 @@ async fn run_sql(state: &AppState, sql: &str) -> Result<(Value, String), AppErro
             "columns": columns,
             "rows": data,
             "row_count": data.len(),
+            "currency_columns": detect_currency_columns(&plan),
             "sql": safe,
         }),
         summary,
     ))
+}
+
+/// Kata yang lazim dipakai pada kolom bernilai uang.
+const MONEY_WORDS: [&str; 18] = [
+    "total",
+    "harga",
+    "nilai",
+    "omzet",
+    "omset",
+    "pendapatan",
+    "penjualan",
+    "amount",
+    "price",
+    "cost",
+    "biaya",
+    "profit",
+    "laba",
+    "saldo",
+    "subtotal",
+    "netto",
+    "bruto",
+    "pajak",
+];
+
+/// Menandai kolom angka berkoma yang memang berisi nilai uang.
+///
+/// Kolom `numeric` dipakai juga untuk berat atau jumlah pecahan, jadi tipenya saja
+/// tidak cukup; namanya ikut diperiksa seperti pada aplikasi lama.
+fn detect_currency_columns(plan: &[(String, String)]) -> Vec<String> {
+    plan.iter()
+        .filter(|(_, type_name)| is_money_like(type_name))
+        .filter(|(name, _)| {
+            let lower = name.to_lowercase();
+            MONEY_WORDS.iter().any(|word| lower.contains(word))
+                || lower.ends_with("rp")
+                || lower.starts_with("rp")
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
 }

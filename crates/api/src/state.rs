@@ -5,12 +5,17 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
 use crate::config::Config;
+use crate::datasource::SourceCache;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
     pub config: Arc<Config>,
     pub http: reqwest::Client,
+    /// Pool sumber data bisnis, dibuat sekali per koneksi lalu dipakai ulang.
+    pub sources: Arc<SourceCache>,
+    /// Pool analisis untuk `DATABASE_URL` saat belum ada sumber data terdaftar.
+    pub fallback: Arc<tokio::sync::Mutex<Option<PgPool>>>,
 }
 
 impl AppState {
@@ -52,6 +57,8 @@ impl AppState {
             db: pool,
             config: Arc::new(config),
             http,
+            sources: Arc::new(SourceCache::new()),
+            fallback: Arc::new(tokio::sync::Mutex::new(None)),
         })
     }
 

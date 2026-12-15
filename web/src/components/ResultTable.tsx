@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { humanLabel, formatNumber } from "../lib/format";
+import { humanLabel, formatNumber, formatRupiah } from "../lib/format";
 import type { QueryData } from "../lib/types";
 
 const PAGE = 8;
@@ -8,6 +8,11 @@ export function ResultTable({ data, label }: { data: QueryData; label?: string }
   const [expanded, setExpanded] = useState(false);
   const rows = expanded ? data.rows : data.rows.slice(0, PAGE);
   const hidden = data.rows.length - rows.length;
+
+  // Kolom uang diformat sebagai Rupiah; kolom angka lain tetap angka biasa.
+  const money = new Set(
+    (data.currency_columns ?? []).map((column) => column.toLowerCase()),
+  );
 
   return (
     <figure className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
@@ -39,6 +44,8 @@ export function ResultTable({ data, label }: { data: QueryData; label?: string }
             {rows.map((row, rowIndex) => (
               <tr key={rowIndex} className="border-b border-line/60 last:border-0 hover:bg-canvas/70">
                 {row.map((cell, cellIndex) => {
+                  const column = data.columns[cellIndex] ?? "";
+                  const isMoney = money.has(column.toLowerCase());
                   const numeric = typeof cell === "number";
                   return (
                     <td
@@ -49,6 +56,8 @@ export function ResultTable({ data, label }: { data: QueryData; label?: string }
                     >
                       {cell === null || cell === "" ? (
                         <span className="text-faint">—</span>
+                      ) : isMoney ? (
+                        formatRupiah(cell)
                       ) : (
                         formatNumber(cell)
                       )}

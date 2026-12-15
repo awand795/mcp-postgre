@@ -43,6 +43,7 @@ export interface QueryData {
   columns: string[];
   rows: (string | number | null)[][];
   row_count?: number;
+  currency_columns?: string[];
   sql?: string;
 }
 

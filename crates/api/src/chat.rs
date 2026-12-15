@@ -79,7 +79,12 @@ pub async fn send(
     .execute(&state.db)
     .await?;
 
-    let mut history = load_history(&state, session_id).await?;
+    // Sumber data dipilih sekali per permintaan agar seluruh langkah agen memakai
+    // koneksi yang sama, sesuai perilaku Laravel.
+    let source = crate::datasource::active_source(&state).await?;
+    tracing::info!(source = %source.label, configured = source.is_configured, "analisis dimulai");
+
+    let mut history = load_history(&state, session_id, &source.label).await?;
     let model_name = resolve_model(&state, payload.model_id).await?;
     let app = state.clone();
     let cfg = state.config.clone();
@@ -209,19 +214,30 @@ pub async fn send(
                     }
                 }).to_string()));
 
-                let outcome = crate::tools::execute(&app, &args, &name).await;
+                let outcome = crate::tools::execute(&app, &source.pool, &args, &name).await;
                 let (result, status) = match outcome {
-                    Ok((data, _summary)) => (
-                        json!({
-                            "tool_name": name,
-                            "data": data,
-                            "currency_columns": [],
-                            "label": "",
-                            "is_probe": false,
-                        }),
-                        "success",
+                    Ok((data, _summary)) => {
+                        // Kolom uang ikut dikirim agar tampilan memakai format Rupiah.
+                        let currency = data
+                            .get("currency_columns")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        (
+                            json!({
+                                "tool_name": name,
+                                "data": data,
+                                "currency_columns": currency,
+                                "label": source.label.clone(),
+                                "is_probe": false,
+                            }),
+                            "success",
+                        )
+                    }
+                    Err(err) => (
+                        json!({ "tool_name": name, "data": { "error": err.to_string() } }),
+                        "error",
                     ),
-                    Err(err) => (json!({ "tool_name": name, "data": { "error": err.to_string() } }), "error"),
                 };
 
                 // Bukti disimpan agar tabel hasil tetap tampil setelah halaman dimuat ulang.
@@ -365,7 +381,11 @@ async fn resolve_model(state: &AppState, requested: Option<i64>) -> Result<Strin
         .unwrap_or_else(|| state.config.ai_model.clone()))
 }
 
-async fn load_history(state: &AppState, session_id: i64) -> Result<Vec<Value>, AppError> {
+async fn load_history(
+    state: &AppState,
+    session_id: i64,
+    source_label: &str,
+) -> Result<Vec<Value>, AppError> {
     let rows: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT role, content FROM chat_messages
          WHERE chat_session_id = $1 ORDER BY created_at ASC, id ASC",
@@ -376,7 +396,7 @@ async fn load_history(state: &AppState, session_id: i64) -> Result<Vec<Value>, A
 
     let mut messages = vec![json!({
         "role": "system",
-        "content": crate::tools::system_prompt(state),
+        "content": crate::tools::system_prompt(state, source_label),
     })];
 
     for (role, content) in rows {
