@@ -115,7 +115,22 @@ Setiap frame berbentuk `data: <json>`; penutup `data: [DONE]`.
 | `{"chunk": "", "status": "thinking"}` | Model mulai merencanakan |
 | `{"chunk": "..."}` | Potongan teks jawaban |
 | `{"tool_call": {"id", "name", "arguments", "status"}}` | Tool dijalankan (`running`/`success`/`error`) |
-| `{"done": true}` | Selesai |
+| `{"tool_call": {...}, "result": {...}}` | Hasil tool: `tool_name`, `data`, `currency_columns`, `label`, `is_probe` |
+| `{"done": true}` | Sesi ditolak karena di luar hak akses |
+| `data: [DONE]` | Penutup stream |
+
+Hasil tool disimpan pada kolom `chat_messages.tool_results`, sehingga tabel bukti tetap
+tampil setelah halaman dimuat ulang.
+
+## Uji
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\e2e.ps1
+```
+
+Skrip menguji autentikasi, admin, penolakan non-admin, siklus sesi obrolan (memanggil model
+sungguhan), kepemilikan sesi, konkurensi, dan penyajian SPA. Butuh server berjalan dan
+`AI_API_KEY` yang valid.
 
 ## Batasan keamanan
 
