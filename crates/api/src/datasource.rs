@@ -40,8 +40,6 @@ pub struct Source {
     /// Nama yang aman ditampilkan ke pengguna, mis. "Gudang Penjualan".
     pub label: String,
     pub pool: PgPool,
-    /// Apakah pool ini berasal dari tabel koneksi, atau cadangan `DATABASE_URL`.
-    pub is_configured: bool,
 }
 
 /// Pool yang sudah dibuat, disimpan per koneksi beserta sidik jari pengaturannya.
@@ -84,20 +82,77 @@ pub fn label_of(row_name: &str, code: Option<&str>) -> String {
     }
 }
 
-/// Mengambil koneksi aktif yang dipakai untuk analisis.
-pub async fn active_source(state: &AppState) -> Result<Source, AppError> {
-    let row: Option<ConnectionRow> = sqlx::query_as(
-        "SELECT id, name, code, driver, COALESCE(host, '') AS host, port,
-                \"database\", username, password, schema
+/// Daftar sumber data aktif beserta kodenya.
+pub async fn active_sources(state: &AppState) -> Result<Vec<SourceInfo>, AppError> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT COALESCE(code, ''), name
          FROM database_connections
          WHERE is_active = true
-         ORDER BY is_default DESC, id
-         LIMIT 1",
+         ORDER BY is_default DESC, id",
     )
-    .fetch_optional(&state.db)
+    .fetch_all(&state.db)
     .await?;
 
+    Ok(rows
+        .into_iter()
+        .map(|(code, name)| SourceInfo {
+            label: label_of(&name, Some(&code)),
+            code,
+            tables: Vec::new(),
+        })
+        .collect())
+}
+
+/// Keterangan sumber data yang dipakai untuk menyusun daftar pada prompt.
+#[derive(Clone, Debug)]
+pub struct SourceInfo {
+    pub label: String,
+    pub code: String,
+    /// Nama tabel `schema.tabel` agar model tidak menebak nama tabel.
+    pub tables: Vec<String>,
+}
+
+/// Mengambil koneksi berdasarkan kode database seperti `execute_query` di Laravel.
+///
+/// Bila kode kosong, dipakai koneksi pertama yang aktif. Kode yang tidak dikenal
+/// ditolak agar model tidak diam-diam membaca database yang salah.
+pub async fn source_for(state: &AppState, code: Option<&str>) -> Result<Source, AppError> {
+    let code = code.map(str::trim).filter(|c| !c.is_empty());
+
+    let row: Option<ConnectionRow> = match code {
+        Some(code) => {
+            sqlx::query_as(
+                "SELECT id, name, code, driver, COALESCE(host, '') AS host, port,
+                        \"database\", username, password, schema
+                 FROM database_connections
+                 WHERE is_active = true AND code = $1
+                 ORDER BY is_default DESC, id
+                 LIMIT 1",
+            )
+            .bind(code)
+            .fetch_optional(&state.db)
+            .await?
+        }
+        None => {
+            sqlx::query_as(
+                "SELECT id, name, code, driver, COALESCE(host, '') AS host, port,
+                        \"database\", username, password, schema
+                 FROM database_connections
+                 WHERE is_active = true
+                 ORDER BY is_default DESC, id
+                 LIMIT 1",
+            )
+            .fetch_optional(&state.db)
+            .await?
+        }
+    };
+
     let Some(row) = row else {
+        if let Some(code) = code {
+            return Err(AppError::BadRequest(format!(
+                "Sumber data \"{code}\" tidak tersedia atau sedang tidak aktif."
+            )));
+        }
         // Belum ada sumber data: pakai database aplikasi agar sistem tetap berjalan.
         // Pool-nya terpisah supaya analisis yang panjang tidak menghabiskan koneksi
         // yang dipakai permintaan halaman lain.
@@ -108,7 +163,6 @@ pub async fn active_source(state: &AppState) -> Result<Source, AppError> {
         return Ok(Source {
             label: "database aplikasi".into(),
             pool,
-            is_configured: false,
         });
     };
 
@@ -128,7 +182,6 @@ pub async fn active_source(state: &AppState) -> Result<Source, AppError> {
             return Ok(Source {
                 label: hit.label.clone(),
                 pool: hit.pool.clone(),
-                is_configured: true,
             });
         }
     }
@@ -146,11 +199,25 @@ pub async fn active_source(state: &AppState) -> Result<Source, AppError> {
         }),
     );
 
-    Ok(Source {
-        label,
-        pool,
-        is_configured: true,
-    })
+    Ok(Source { label, pool })
+}
+
+/// Nama tabel yang bisa dibaca pada sebuah sumber data, dalam bentuk `schema.tabel`.
+pub async fn table_names(source: &Source) -> Result<Vec<String>, AppError> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT table_schema, table_name
+         FROM information_schema.tables
+         WHERE table_schema NOT IN ('pg_catalog','information_schema','pg_toast')
+           AND table_type IN ('BASE TABLE','VIEW')
+         ORDER BY table_schema, table_name",
+    )
+    .fetch_all(&source.pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(schema, table)| format!("{schema}.{table}"))
+        .collect())
 }
 
 /// Pool cadangan untuk `DATABASE_URL`, dipakai saat belum ada sumber data terdaftar.

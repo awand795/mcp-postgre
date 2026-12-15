@@ -79,12 +79,35 @@ pub async fn send(
     .execute(&state.db)
     .await?;
 
-    // Sumber data dipilih sekali per permintaan agar seluruh langkah agen memakai
-    // koneksi yang sama, sesuai perilaku Laravel.
-    let source = crate::datasource::active_source(&state).await?;
-    tracing::info!(source = %source.label, configured = source.is_configured, "analisis dimulai");
+    // Sumber data dibaca sekali per permintaan untuk menyusun daftar pada prompt,
+    // lalu tiap tool boleh memilih database lain lewat database_code.
+    let mut sources = crate::datasource::active_sources(&state).await?;
 
-    let mut history = load_history(&state, session_id, &source.label).await?;
+    // Daftar nama tabel ikut dikirim ke model seperti pada aplikasi lama, supaya
+    // model tidak menebak-nebak nama tabel saat menyusun pertanyaan.
+    if sources.len() == 1 {
+        if let Ok(source) = crate::datasource::source_for(&state, None).await {
+            if let Ok(names) = crate::datasource::table_names(&source).await {
+                sources[0].tables = names;
+            }
+        }
+    } else {
+        for info in sources.iter_mut() {
+            if let Ok(source) = crate::datasource::source_for(&state, Some(&info.code)).await {
+                if let Ok(names) = crate::datasource::table_names(&source).await {
+                    info.tables = names;
+                }
+            }
+        }
+    }
+
+    let default_label = match sources.first() {
+        Some(first) => first.label.clone(),
+        None => "database aplikasi".to_string(),
+    };
+    tracing::info!(sources = sources.len(), default = %default_label, "analisis dimulai");
+
+    let mut history = load_history(&state, session_id, &sources).await?;
     let model_name = resolve_model(&state, payload.model_id).await?;
     let app = state.clone();
     let cfg = state.config.clone();
@@ -214,9 +237,9 @@ pub async fn send(
                     }
                 }).to_string()));
 
-                let outcome = crate::tools::execute(&app, &source.pool, &args, &name).await;
+                let outcome = crate::tools::execute(&app, &args, &name).await;
                 let (result, status) = match outcome {
-                    Ok((data, _summary)) => {
+                    Ok((data, _summary, used)) => {
                         // Kolom uang ikut dikirim agar tampilan memakai format Rupiah.
                         let currency = data
                             .get("currency_columns")
@@ -228,7 +251,7 @@ pub async fn send(
                                 "tool_name": name,
                                 "data": data,
                                 "currency_columns": currency,
-                                "label": source.label.clone(),
+                                "label": used.label,
                                 "is_probe": false,
                             }),
                             "success",
@@ -384,7 +407,7 @@ async fn resolve_model(state: &AppState, requested: Option<i64>) -> Result<Strin
 async fn load_history(
     state: &AppState,
     session_id: i64,
-    source_label: &str,
+    sources: &[crate::datasource::SourceInfo],
 ) -> Result<Vec<Value>, AppError> {
     let rows: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT role, content FROM chat_messages
@@ -396,7 +419,7 @@ async fn load_history(
 
     let mut messages = vec![json!({
         "role": "system",
-        "content": crate::tools::system_prompt(state, source_label),
+        "content": crate::tools::system_prompt(state, sources),
     })];
 
     for (role, content) in rows {

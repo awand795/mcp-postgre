@@ -5,21 +5,51 @@ use crate::{error::AppError, state::AppState};
 /// Baris kolom: schema, nama kolom, tipe data, boleh null, nilai bawaan.
 type ColumnRow = (String, String, String, Option<String>, Option<String>);
 
-/// Prompt sistem. `source_label` adalah nama sumber data yang sedang dianalisis,
-/// supaya model bisa menyebut asal angkanya dengan bahasa bisnis.
-pub fn system_prompt(state: &AppState, source_label: &str) -> String {
+/// Prompt sistem. `sources` berisi sumber data yang boleh dipakai beserta kodenya,
+/// supaya model bisa menyebut asal angkanya dan memilih database yang tepat.
+pub fn system_prompt(state: &AppState, sources: &[crate::datasource::SourceInfo]) -> String {
+    let daftar = if sources.is_empty() {
+        "Saat ini satu sumber data tersedia.".to_string()
+    } else {
+        let utama = &sources[0];
+        let mut lines = format!(
+            "Sumber data utama adalah \"{}\" (kode \"{}\").\n\
+             Sumber data yang bisa dipakai:\n",
+            utama.label, utama.code
+        );
+        for source in sources {
+            lines.push_str(&format!("- kode \"{}\": {}\n", source.code, source.label));
+            if !source.tables.is_empty() {
+                lines.push_str("  Tabel yang tersedia:\n");
+                for table in rank_tables(&source.tables).iter().take(80) {
+                    lines.push_str(&format!("  - {table}\n"));
+                }
+            }
+        }
+        lines.push_str(
+            "ATURAN MEMILIH SUMBER DATA:\n\
+             - Untuk setiap tool, isi database_code hanya bila pengguna menyebut sumber lain\n\
+               secara eksplisit (mis. \"dari data gudang\").\n\
+             - Bila pengguna tidak menyebut sumber lain, kosongkan database_code agar dipakai\n\
+               sumber utama. Jangan mencoba-coba sumber lain dengan sendirinya.\n\
+             - Jangan berpindah sumber di tengah analisis. Selesaikan pada satu sumber dulu.",
+        );
+        lines
+    };
+
     format!(
         "Anda adalah DarkoAI, analis data untuk tim bisnis.\n\
          Anda menjawab dalam bahasa yang sama dengan pertanyaan pengguna, dengan bahasa sehari-hari yang dipakai orang bisnis.\n\
-         Data yang Anda analisis berasal dari sumber data \"{source_label}\".\n\
+         {daftar}\n\
          Gunakan tool yang tersedia untuk memeriksa struktur data sebelum menulis SQL.\n\
          Hanya jalankan SELECT. Batas baris per query: {}.\n\
          \n\
          HEMAT LANGKAH:\n\
-         - Anda punya sedikit langkah. Bekerjalah efisien: satu pencarian untuk menemukan\n\
-           nama tabel, satu pemeriksaan struktur, lalu langsung jalankan satu SELECT yang\n\
-           menjawab pertanyaan selengkap mungkin. Jangan memeriksa tabel yang tidak dipakai.\n\
-         - Utamakan menjawab dengan satu SELECT yang sudah memuat semua kolom yang perlu tampil.\n\
+         - Nama tabel sudah tersedia di daftar di atas. Jangan mencari nama tabel lagi;\n\
+           langsung periksa struktur tabel yang Anda butuhkan, lalu jalankan satu SELECT\n\
+           yang menjawab pertanyaan selengkap mungkin.\n\
+         - Jangan memeriksa tabel yang tidak dipakai.\n\
+         - Utamakan satu SELECT yang sudah memuat semua kolom yang perlu tampil.\n\
          \n\
          ATURAN PENYAJIAN DATA:\n\
          - Jangan pernah menampilkan ID internal, kode numerik, atau kunci teknis kepada pengguna.\n\
@@ -47,12 +77,67 @@ pub fn system_prompt(state: &AppState, source_label: &str) -> String {
            rincian datanya di bawah jawaban Anda. Cukup rujuk secara singkat (mis. \"2 pengguna,\n\
            rinciannya di bawah\") lalu jelaskan temuan dan angkanya.\n\
          - Jangan pernah menampilkan hash sandi, token API, atau kredensial lain.\n\
-         - Jangan menutup jawaban dengan tawaran bantuan generik seperti \"beri tahu saya jika ada\n\
-           yang ingin dieksplorasi\" atau \"silakan beri tahu\". Kalimat penutup semacam itu dilarang.\n\
-           Akhiri langsung pada temuan, atau satu saran tindakan yang konkret dan spesifik.\n\
+         - DILARANG menutup jawaban dengan tawaran bantuan. Kalimat berikut tidak boleh muncul\n\
+           dalam bentuk apa pun: \"jika ada yang ingin ditanyakan\", \"silakan beri tahu\",\n\
+           \"jangan ragu\", \"merupakan informasi lebih lanjut\", \"semoga membantu\",\n\
+           \"perlu analisis tambahan\". Setelah temuan terakhir, jawaban langsung berhenti.\n\
+         - Jangan menambahkan kalimat pengantar seperti \"berikut adalah\" atau penutup seperti\n\
+           \"demikian\". Langsung sajikan temuan.\n\
          - Jika data tidak tersedia atau di luar cakupan, katakan itu terus terang.",
         state.config.max_rows
     )
+}
+
+/// Istilah bisnis yang biasanya dipakai orang non-teknis. Tabel yang namanya
+/// mengandung istilah ini ditampilkan lebih dulu, seperti pada aplikasi lama.
+const BUSINESS_TERMS: [&str; 30] = [
+    "cabang",
+    "dealer",
+    "customer",
+    "pelanggan",
+    "user",
+    "karyawan",
+    "barang",
+    "produk",
+    "item",
+    "stok",
+    "inventory",
+    "penjualan",
+    "jual",
+    "sales",
+    "order",
+    "pesanan",
+    "faktur",
+    "invoice",
+    "piutang",
+    "pembelian",
+    "beli",
+    "purchase",
+    "hutang",
+    "kas",
+    "bank",
+    "jurnal",
+    "rekening",
+    "buku_besar",
+    "gudang",
+    "supplier",
+];
+
+/// Mengurutkan nama tabel agar yang paling relevan bagi pengguna muncul lebih dulu.
+fn rank_tables(tables: &[String]) -> Vec<String> {
+    let mut list: Vec<(usize, String)> = tables
+        .iter()
+        .map(|name| {
+            let lower = name.to_lowercase();
+            let rank = BUSINESS_TERMS
+                .iter()
+                .position(|term| lower.contains(term))
+                .unwrap_or(usize::MAX);
+            (rank, name.clone())
+        })
+        .collect();
+    list.sort();
+    list.into_iter().map(|(_, name)| name).collect()
 }
 
 pub fn tool_definitions() -> Value {
@@ -61,8 +146,16 @@ pub fn tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "list_schemas",
-                "description": "Daftar schema yang bisa diakses di database.",
-                "parameters": { "type": "object", "properties": {} }
+                "description": "Daftar schema yang bisa diakses pada sebuah sumber data.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "database_code": {
+                            "type": "string",
+                            "description": "Kode sumber data. Kosongkan untuk sumber utama."
+                        }
+                    }
+                }
             }
         },
         {
@@ -73,7 +166,11 @@ pub fn tool_definitions() -> Value {
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "keyword": { "type": "string", "description": "Kata kunci, mis. 'penjualan'" }
+                        "keyword": { "type": "string", "description": "Kata kunci, mis. 'penjualan'" },
+                        "database_code": {
+                            "type": "string",
+                            "description": "Kode sumber data. Kosongkan untuk sumber utama."
+                        }
                     },
                     "required": ["keyword"]
                 }
@@ -88,7 +185,11 @@ pub fn tool_definitions() -> Value {
                     "type": "object",
                     "properties": {
                         "schema": { "type": "string" },
-                        "table": { "type": "string" }
+                        "table": { "type": "string" },
+                        "database_code": {
+                            "type": "string",
+                            "description": "Kode sumber data. Kosongkan untuk sumber utama."
+                        }
                     },
                     "required": ["table"]
                 }
@@ -102,7 +203,11 @@ pub fn tool_definitions() -> Value {
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "sql": { "type": "string", "description": "Query SELECT tunggal" }
+                        "sql": { "type": "string", "description": "Query SELECT tunggal" },
+                        "database_code": {
+                            "type": "string",
+                            "description": "Kode sumber data. Kosongkan untuk sumber utama."
+                        }
                     },
                     "required": ["sql"]
                 }
@@ -111,29 +216,35 @@ pub fn tool_definitions() -> Value {
     ])
 }
 
+/// Menjalankan satu tool. Sumber data dipilih dari `database_code` bila diisi,
+/// sehingga satu percakapan bisa menyentuh lebih dari satu database seperti di Laravel.
 pub async fn execute(
     state: &AppState,
-    pool: &sqlx::PgPool,
     args: &Value,
     name: &str,
-) -> Result<(Value, String), AppError> {
-    match name {
-        "list_schemas" => list_schemas(pool).await,
+) -> Result<(Value, String, crate::datasource::Source), AppError> {
+    let code = args["database_code"].as_str();
+    let source = crate::datasource::source_for(state, code).await?;
+
+    let outcome = match name {
+        "list_schemas" => list_schemas(&source.pool).await,
         "search_tables" => {
             let keyword = args["keyword"].as_str().unwrap_or("").trim().to_string();
-            search_tables(pool, &keyword).await
+            search_tables(&source.pool, &keyword).await
         }
         "describe_table" => {
             let table = args["table"].as_str().unwrap_or("").trim().to_string();
             let schema = args["schema"].as_str().map(|s| s.to_string());
-            describe_table(pool, schema, &table).await
+            describe_table(&source.pool, schema, &table).await
         }
         "run_sql" => {
             let sql = args["sql"].as_str().unwrap_or("").trim().to_string();
-            run_sql(state, pool, &sql).await
+            run_sql(state, &source.pool, &sql).await
         }
         other => Err(AppError::BadRequest(format!("Tool tidak dikenal: {other}"))),
-    }
+    }?;
+
+    Ok((outcome.0, outcome.1, source))
 }
 
 async fn list_schemas(pool: &sqlx::PgPool) -> Result<(Value, String), AppError> {
