@@ -90,6 +90,21 @@ cargo run -p darkoai-api          # terminal 1
 cd web && npm run dev             # terminal 2 → http://localhost:5173
 ```
 
+### Docker
+
+Image produksi dibangun dengan `cargo-chef`, sehingga layer dependensi di-cache terpisah
+dari kode aplikasi. Setelah dependensi pernah dibangun, perubahan kode hanya memerlukan
+kompilasi crate `darkoai-api` sendiri, bukan seluruh dependensi.
+
+```bash
+docker build -t darkoai-api .
+docker run --rm -p 8080:8080 --env-file .env darkoai-api
+```
+
+Frontend dibangun di dalam image pada tahap terpisah, lalu disalin ke `STATIC_DIR`
+(`/app/web/dist`). Image berjalan sebagai pengguna non-root dan menyediakan healthcheck
+pada `/api/health`.
+
 ## Kontrak API
 
 Semua endpoint di bawah `/api`. Endpoint selain `POST /auth/login` memerlukan header

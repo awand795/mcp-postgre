@@ -1,0 +1,14 @@
+target/
+web/node_modules/
+web/dist/
+node_modules/
+vendor/
+.git/
+.kilo/
+.vscode/
+_laravel-ref/
+.env
+*.log
+scripts/
+browser-*.log
+run-*.log
