@@ -7,8 +7,22 @@ use uuid::Uuid;
 
 use crate::{error::AppError, state::AppState};
 
-/// Baris hasil login: id, nama, email, hash sandi, admin, super admin, nama peran.
-type LoginRow = (i64, String, String, String, bool, bool, Option<String>);
+/// Baris hasil login: id, nama, email, hash sandi, admin, super admin, nama peran, id peran.
+/// `users.role` bertipe `integer`, jadi dibaca sebagai `i32`.
+type LoginRow = (
+    i64,
+    String,
+    String,
+    String,
+    bool,
+    bool,
+    Option<String>,
+    Option<i32>,
+);
+
+/// Identitas pengguna pada setiap permintaan: id, nama, email, admin, super admin,
+/// nama peran, dan id peran.
+type IdentityRow = (i64, String, String, bool, bool, Option<String>, Option<i32>);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
@@ -29,6 +43,8 @@ pub struct CurrentUser {
     pub is_admin: bool,
     pub is_super_admin: bool,
     pub role: Option<String>,
+    /// Id peran, dipakai untuk membaca izin tabel pada `role_permissions`.
+    pub role_id: Option<i32>,
 }
 
 impl CurrentUser {
@@ -102,17 +118,17 @@ impl FromRequestParts<AppState> for CurrentUser {
 
         let claims = decode_token(state, &token)?;
 
-        let row: Option<(i64, String, String, bool, bool, Option<String>)> = sqlx::query_as(
-            "SELECT u.id, u.name, u.email, u.is_admin, u.is_super_admin, r.name
+        let row: Option<IdentityRow> = sqlx::query_as(
+                "SELECT u.id, u.name, u.email, u.is_admin, u.is_super_admin, r.name, u.role
              FROM users u
              LEFT JOIN roles r ON r.id = u.role
              WHERE u.id = $1",
-        )
-        .bind(claims.sub)
-        .fetch_optional(&state.db)
-        .await?;
+            )
+            .bind(claims.sub)
+            .fetch_optional(&state.db)
+            .await?;
 
-        let (id, name, email, is_admin, is_super_admin, role) =
+        let (id, name, email, is_admin, is_super_admin, role, role_id) =
             row.ok_or_else(|| AppError::Unauthorized("Akun tidak ditemukan.".into()))?;
 
         Ok(CurrentUser {
@@ -122,6 +138,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             is_admin,
             is_super_admin,
             role,
+            role_id,
         })
     }
 }
@@ -160,7 +177,7 @@ pub async fn login(
     }
 
     let row: Option<LoginRow> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email, u.password, u.is_admin, u.is_super_admin, r.name
+        "SELECT u.id, u.name, u.email, u.password, u.is_admin, u.is_super_admin, r.name, u.role
          FROM users u
          LEFT JOIN roles r ON r.id = u.role
          WHERE lower(u.email) = $1",
@@ -169,7 +186,7 @@ pub async fn login(
     .fetch_optional(&state.db)
     .await?;
 
-    let (id, name, email, password_hash, is_admin, is_super_admin, role) =
+    let (id, name, email, password_hash, is_admin, is_super_admin, role, role_id) =
         row.ok_or_else(|| AppError::Unauthorized("Email atau password salah.".into()))?;
 
     if !verify_password(&payload.password, &password_hash) {
@@ -183,6 +200,7 @@ pub async fn login(
         is_admin,
         is_super_admin,
         role: role.clone(),
+        role_id,
     };
 
     let token = issue_token(&state, &user, state.config.jwt_ttl_hours)?;

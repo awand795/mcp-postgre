@@ -4,8 +4,11 @@ mod chat;
 mod config;
 mod crypt;
 mod datasource;
+mod driver;
 mod error;
+mod rbac;
 mod sessions;
+mod sqlserver;
 mod state;
 mod tools;
 
@@ -78,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/admin/roles", get(admin::list_roles))
         .route("/admin/databases", get(admin::list_databases))
+        .route("/admin/databases/{id}/test", post(admin::test_connection))
         .route("/admin/models", get(admin::list_models))
         .layer(TraceLayer::new_for_http())
         .layer(CompressionLayer::new())

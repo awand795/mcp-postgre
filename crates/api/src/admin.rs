@@ -363,6 +363,29 @@ pub struct DatabaseRow {
     pub is_default: bool,
     pub last_tested_at: Option<chrono::NaiveDateTime>,
     pub test_status: Option<String>,
+    /// Nama driver yang mudah dibaca, kosong bila driver tidak dikenali.
+    pub driver_label: Option<String>,
+    /// Apakah driver ini bisa dipakai sistem sekarang.
+    pub driver_supported: bool,
+}
+
+/// Hasil uji koneksi, dipakai tombol "Uji koneksi" pada halaman admin.
+#[derive(Debug, Serialize)]
+pub struct TestConnectionResult {
+    pub ok: bool,
+    pub driver: String,
+    pub version: Option<String>,
+    pub table_count: Option<usize>,
+    pub message: String,
+}
+
+impl DatabaseRow {
+    fn driver_info(driver: &str) -> (Option<String>, bool) {
+        match crate::driver::Driver::parse(driver) {
+            Some(known) => (Some(known.label().to_string()), true),
+            None => (None, false),
+        }
+    }
 }
 
 pub async fn list_databases(
@@ -398,21 +421,95 @@ pub async fn list_databases(
                     is_default,
                     last_tested_at,
                     test_status,
-                )| DatabaseRow {
-                    id,
-                    name,
-                    code,
-                    driver,
-                    host,
-                    database,
-                    is_active,
-                    is_default,
-                    last_tested_at,
-                    test_status,
+                )| {
+                    let (driver_label, driver_supported) = DatabaseRow::driver_info(&driver);
+                    DatabaseRow {
+                        id,
+                        name,
+                        code,
+                        driver,
+                        host,
+                        database,
+                        is_active,
+                        is_default,
+                        last_tested_at,
+                        test_status,
+                        driver_label,
+                        driver_supported,
+                    }
                 },
             )
             .collect(),
     ))
+}
+
+/// Menguji satu sumber data dan menyimpan hasilnya.
+///
+/// Endpoint ini memakai jalur koneksi yang sama dengan analisis, jadi bila uji ini
+/// berhasil, pertanyaan lewat chat juga akan berhasil.
+pub async fn test_connection(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    current: CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Result<axum::Json<TestConnectionResult>, AppError> {
+    current.require_admin()?;
+
+    let code: Option<(String, String)> = sqlx::query_as(
+        "SELECT driver, COALESCE(NULLIF(\"database\", ''), code, '')
+         FROM database_connections
+         WHERE id = $1 AND ($2::bool OR added_by = $3)",
+    )
+    .bind(id)
+    .bind(current.is_super_admin)
+    .bind(current.id)
+    .fetch_optional(&state.db)
+    .await?;
+
+    let (driver_name, code) = code.ok_or_else(|| {
+        AppError::BadRequest("Sumber data tidak ditemukan atau bukan milik Anda.".into())
+    })?;
+    tracing::info!(%code, %driver_name, "menguji koneksi sumber data");
+
+    let driver = crate::driver::Driver::parse(&driver_name);
+    let outcome = match driver {
+        Some(_) => crate::datasource::probe(&state, id).await,
+        None => Err(AppError::BadRequest(format!(
+            "Driver \"{driver_name}\" belum didukung."
+        ))),
+    };
+
+    let (ok, message, version, table_count) = match outcome {
+        Ok((version, table_count)) => (
+            true,
+            "Koneksi berhasil.".to_string(),
+            Some(version),
+            Some(table_count),
+        ),
+        Err(err) => {
+            tracing::warn!(error = ?err, "uji koneksi gagal");
+            (false, crate::error::friendly(&err), None, None)
+        }
+    };
+
+    // Hasil uji disimpan agar daftar sumber data menampilkan status terakhir.
+    let status = if ok { "success" } else { "failed" };
+    sqlx::query(
+        "UPDATE database_connections
+         SET last_tested_at = NOW(), test_status = $2, updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .execute(&state.db)
+    .await?;
+
+    Ok(axum::Json(TestConnectionResult {
+        ok,
+        driver: driver.map(|d| d.label().to_string()).unwrap_or(driver_name),
+        version,
+        table_count,
+        message,
+    }))
 }
 
 #[derive(Debug, Serialize)]

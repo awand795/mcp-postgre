@@ -99,7 +99,7 @@ export function Composer({ onSend, onStop, streaming, stage }: Props) {
         </div>
 
         <p className="mt-2 text-center text-[0.6875rem] text-faint">
-          DarkoAI dapat keliru. Periksa angka penting sebelum mengambil keputusan.
+          darkotech AI dapat keliru. Periksa angka penting sebelum mengambil keputusan.
         </p>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { formatTime, humanLabel } from "../lib/format";
 import type { ChatMessage } from "../lib/types";
+import { BrandMark } from "./BrandMark";
 import { ResultTable } from "./ResultTable";
 
 /** Menebalkan **...** dan membuang penanda lain agar tidak tampil sebagai karakter mentah. */
@@ -168,10 +169,8 @@ export function MessageBubble({
   return (
     <article>
       <div className="flex items-center gap-2">
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-[0.6875rem] font-bold text-accent-deep">
-          D
-        </span>
-        <span className="text-[0.8125rem] font-semibold text-ink">DarkoAI</span>
+        <BrandMark className="h-6 w-6" />
+        <span className="text-[0.8125rem] font-semibold text-ink">darkotech AI</span>
         <span className="text-[0.6875rem] text-faint">{formatTime(message.createdAt)}</span>
       </div>
 

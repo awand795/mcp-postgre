@@ -1,24 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { BrandMark } from "../components/BrandMark";
 import { useAuth } from "../lib/auth";
-
-/**
- * Tanda merek: satu garis yang naik lalu mendatar — pertanyaan yang berakhir
- * pada angka. Dipakai hemat, hanya di halaman masuk dan kepala percakapan.
- */
-export function BrandMark({ className = "h-6 w-6" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="M3 19.5 9.2 11l4.1 4.6L21 4.5"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="9.2" cy="11" r="1.9" fill="currentColor" />
-    </svg>
-  );
-}
 
 export function LoginPage() {
   const { signIn, error } = useAuth();
@@ -45,7 +27,7 @@ export function LoginPage() {
         <div className="w-full max-w-[26rem]">
           <div className="flex items-center justify-center gap-2 text-accent">
             <BrandMark className="h-7 w-7" />
-            <span className="text-[1.35rem] font-bold tracking-tight text-ink">DarkoAI</span>
+            <span className="text-[1.35rem] font-bold tracking-tight text-ink">darkotech AI</span>
           </div>
 
           <h1 className="mt-8 text-center text-[1.6rem] leading-tight font-semibold text-ink">

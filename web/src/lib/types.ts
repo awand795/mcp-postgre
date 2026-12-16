@@ -94,12 +94,22 @@ export interface AdminDatabase {
   name: string;
   code: string;
   driver: string;
+  driver_label: string | null;
+  driver_supported: boolean;
   host: string | null;
   database: string;
   is_active: boolean;
   is_default: boolean;
   last_tested_at: string | null;
   test_status: string | null;
+}
+
+export interface TestConnectionResult {
+  ok: boolean;
+  driver: string;
+  version: string | null;
+  table_count: number | null;
+  message: string;
 }
 
 export interface AdminModel {

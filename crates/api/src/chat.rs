@@ -83,20 +83,35 @@ pub async fn send(
     // lalu tiap tool boleh memilih database lain lewat database_code.
     let mut sources = crate::datasource::active_sources(&state).await?;
 
+    // Izin tabel per peran dibaca sekali, lalu dipakai untuk menyaring sumber data
+    // dan memeriksa setiap pertanyaan yang dijalankan.
+    let permissions = crate::rbac::load(&state, &user).await?;
+    crate::rbac::ensure_question_in_scope(&permissions, &sources, &message)?;
+
+    // Pengguna biasa hanya melihat sumber data yang diizinkan perannya.
+    if !permissions.is_unrestricted() {
+        sources.retain(|source| permissions.allows_source(&source.code));
+        if sources.is_empty() {
+            return Err(AppError::Forbidden(crate::rbac::DENIED_MESSAGE.into()));
+        }
+    }
+
     // Daftar nama tabel ikut dikirim ke model seperti pada aplikasi lama, supaya
     // model tidak menebak-nebak nama tabel saat menyusun pertanyaan.
-    if sources.len() == 1 {
-        if let Ok(source) = crate::datasource::source_for(&state, None).await {
+    for info in sources.iter_mut() {
+        if let Ok(source) = crate::datasource::source_for(&state, Some(&info.code)).await {
             if let Ok(names) = crate::datasource::table_names(&source).await {
-                sources[0].tables = names;
+                info.tables = names;
             }
         }
-    } else {
+    }
+
+    // Pengguna terbatas hanya diberi daftar tabel yang boleh dibacanya.
+    if !permissions.is_unrestricted() {
         for info in sources.iter_mut() {
-            if let Ok(source) = crate::datasource::source_for(&state, Some(&info.code)).await {
-                if let Ok(names) = crate::datasource::table_names(&source).await {
-                    info.tables = names;
-                }
+            let allowed = permissions.allowed_tables(&info.code);
+            if !allowed.is_empty() {
+                info.tables = allowed;
             }
         }
     }
@@ -237,7 +252,16 @@ pub async fn send(
                     }
                 }).to_string()));
 
-                let outcome = crate::tools::execute(&app, &args, &name).await;
+                let default_code = sources.first().map(|s| s.code.clone());
+                let outcome = match crate::rbac::check_tool_call(
+                    &permissions,
+                    default_code.as_deref(),
+                    &args,
+                    &name,
+                ) {
+                    Ok(()) => crate::tools::execute(&app, &args, &name).await,
+                    Err(err) => Err(err),
+                };
                 let (result, status) = match outcome {
                     Ok((data, _summary, used)) => {
                         // Kolom uang ikut dikirim agar tampilan memakai format Rupiah.

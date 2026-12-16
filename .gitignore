@@ -16,6 +16,8 @@
 # Berkas lokal hasil verifikasi
 /shots
 *.log
+/data-uji.sqlite
+/tmp-sqlite-source.sql
 
 # Editor
 /.vscode

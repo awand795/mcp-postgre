@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type {
@@ -8,8 +8,10 @@ import type {
   AdminRole,
   AdminStats,
   AdminUser,
+  TestConnectionResult,
 } from "../lib/types";
 import { useAuth } from "../lib/auth";
+import { BrandMark } from "../components/BrandMark";
 
 type Tab = "ringkasan" | "pengguna" | "peran" | "basis-data" | "model";
 
@@ -51,6 +53,17 @@ function Panel({
 export function AdminPage({ onBack }: { onBack: () => void }) {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("ringkasan");
+  const queryClient = useQueryClient();
+  const [probes, setProbes] = useState<Record<number, TestConnectionResult>>({});
+
+  const testConnection = useMutation({
+    mutationFn: (id: number) =>
+      api<TestConnectionResult>(`/admin/databases/${id}/test`, { method: "POST" }),
+    onSuccess: (result, id) => {
+      setProbes((prev) => ({ ...prev, [id]: result }));
+      queryClient.invalidateQueries({ queryKey: ["admin", "databases"] });
+    },
+  });
 
   const stats = useQuery({
     queryKey: ["admin", "stats"],
@@ -104,7 +117,10 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
             </span>
           </div>
 
-          <h1 className="mt-1 text-[1.375rem] font-semibold tracking-tight text-ink">Pengaturan</h1>
+          <h1 className="mt-1 flex items-center gap-2 text-[1.375rem] font-semibold tracking-tight text-ink">
+            <BrandMark className="h-6 w-6" />
+            Pengaturan
+          </h1>
 
           <nav className="mt-3 flex gap-1 overflow-x-auto" aria-label="Bagian pengaturan">
             {TABS.map((item) => (
@@ -155,7 +171,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           )}
 
           {tab === "pengguna" && (
-            <Panel title="Daftar pengguna" description="Siapa saja yang bisa memakai DarkoAI.">
+            <Panel title="Daftar pengguna" description="Siapa saja yang bisa memakai darkotech AI.">
               {users.isLoading && <p className="text-[0.875rem] text-muted">Memuat…</p>}
               {users.data && (
                 <div className="scroll-thin overflow-x-auto">
@@ -212,23 +228,64 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           {tab === "basis-data" && (
             <Panel
               title="Sumber data"
-              description="Tempat DarkoAI mengambil angka untuk menjawab pertanyaan."
+              description="Tempat darkotech AI mengambil angka untuk menjawab pertanyaan."
             >
               {databases.data && (
                 <ul className="space-y-3">
-                  {databases.data.map((db) => (
-                    <li key={db.id} className="border-b border-line/70 pb-3 last:border-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[0.875rem] font-semibold text-ink">{db.name}</span>
-                        {db.is_default && <span className="chip chip-accent">Utama</span>}
-                        {!db.is_active && <span className="chip chip-danger">Nonaktif</span>}
-                      </div>
-                      <p className="mt-1 text-[0.8125rem] text-muted">
-                        {db.host ?? "Terhubung lewat terowongan aman"} · {db.database}
-                      </p>
-                    </li>
-                  ))}
+                  {databases.data.map((db) => {
+                    const probe = probes[db.id];
+                    const busy =
+                      testConnection.isPending && testConnection.variables === db.id;
+                    const status = probe?.ok ?? db.test_status === "success";
+
+                    return (
+                      <li key={db.id} className="border-b border-line/70 pb-3 last:border-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[0.875rem] font-semibold text-ink">{db.name}</span>
+                          {db.is_default && <span className="chip chip-accent">Utama</span>}
+                          {!db.is_active && <span className="chip chip-danger">Nonaktif</span>}
+                          {!db.driver_supported && <span className="chip">Belum didukung</span>}
+                        </div>
+
+                        <p className="mt-1 text-[0.8125rem] text-muted">
+                          {[db.driver_label ?? db.driver, db.host ?? "berkas lokal", db.database]
+                            .filter((part) => part.trim().length > 0)
+                            .join(" · ")}
+                        </p>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => testConnection.mutate(db.id)}
+                            disabled={busy}
+                            className="btn-quiet"
+                          >
+                            {busy ? "Memeriksa…" : "Periksa koneksi"}
+                          </button>
+                          {probe && (
+                            <span
+                              className={`chip ${probe.ok ? "chip-accent" : "chip-danger"}`}
+                            >
+                              {probe.ok
+                                ? `Terhubung · ${probe.table_count ?? 0} tabel`
+                                : "Gagal terhubung"}
+                            </span>
+                          )}
+                          {!probe && status && <span className="chip chip-accent">Terhubung</span>}
+                        </div>
+
+                        {probe && !probe.ok && (
+                          <p className="mt-1 text-[0.8125rem] text-danger">{probe.message}</p>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
+              )}
+              {testConnection.isError && (
+                <p className="mt-2 text-[0.8125rem] text-danger">
+                  {(testConnection.error as Error).message}
+                </p>
               )}
               {databases.data?.length === 0 && (
                 <p className="text-[0.875rem] text-muted">Belum ada sumber data.</p>
@@ -263,7 +320,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
               )}
               {models.data?.length === 0 && (
                 <p className="text-[0.875rem] text-muted">
-                  Belum ada model. DarkoAI butuh minimal satu model aktif.
+                  Belum ada model. darkotech AI butuh minimal satu model aktif.
                 </p>
               )}
             </Panel>

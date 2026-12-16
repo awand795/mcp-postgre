@@ -2,9 +2,6 @@ use serde_json::{json, Value};
 
 use crate::{error::AppError, state::AppState};
 
-/// Baris kolom: schema, nama kolom, tipe data, boleh null, nilai bawaan.
-type ColumnRow = (String, String, String, Option<String>, Option<String>);
-
 /// Prompt sistem. `sources` berisi sumber data yang boleh dipakai beserta kodenya,
 /// supaya model bisa menyebut asal angkanya dan memilih database yang tepat.
 pub fn system_prompt(state: &AppState, sources: &[crate::datasource::SourceInfo]) -> String {
@@ -227,19 +224,19 @@ pub async fn execute(
     let source = crate::datasource::source_for(state, code).await?;
 
     let outcome = match name {
-        "list_schemas" => list_schemas(&source.pool).await,
+        "list_schemas" => list_schemas(&source.backend).await,
         "search_tables" => {
             let keyword = args["keyword"].as_str().unwrap_or("").trim().to_string();
-            search_tables(&source.pool, &keyword).await
+            search_tables(&source.backend, &keyword).await
         }
         "describe_table" => {
             let table = args["table"].as_str().unwrap_or("").trim().to_string();
             let schema = args["schema"].as_str().map(|s| s.to_string());
-            describe_table(&source.pool, schema, &table).await
+            describe_table(&source.backend, schema, &table).await
         }
         "run_sql" => {
             let sql = args["sql"].as_str().unwrap_or("").trim().to_string();
-            run_sql(state, &source.pool, &sql).await
+            run_sql(state, &source.backend, &sql).await
         }
         other => Err(AppError::BadRequest(format!("Tool tidak dikenal: {other}"))),
     }?;
@@ -247,38 +244,17 @@ pub async fn execute(
     Ok((outcome.0, outcome.1, source))
 }
 
-async fn list_schemas(pool: &sqlx::PgPool) -> Result<(Value, String), AppError> {
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT schema_name FROM information_schema.schemata
-         WHERE schema_name NOT IN ('pg_catalog','information_schema','pg_toast')
-         ORDER BY schema_name",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    let names: Vec<String> = rows.into_iter().map(|(s,)| s).collect();
+async fn list_schemas(backend: &crate::driver::Backend) -> Result<(Value, String), AppError> {
+    let names = crate::driver::schemas(backend).await?;
     let summary = format!("{} schema ditemukan", names.len());
     Ok((json!({ "schemas": names }), summary))
 }
 
-async fn search_tables(pool: &sqlx::PgPool, keyword: &str) -> Result<(Value, String), AppError> {
-    if keyword.is_empty() {
-        return Err(AppError::BadRequest("Kata kunci wajib diisi.".into()));
-    }
-
-    let pattern = format!("%{}%", keyword.to_lowercase());
-    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT c.table_schema, c.table_name, obj_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass, 'pg_class')
-         FROM information_schema.columns c
-         WHERE c.table_schema NOT IN ('pg_catalog','information_schema')
-           AND (lower(c.table_name) LIKE $1 OR lower(c.column_name) LIKE $1)
-         GROUP BY c.table_schema, c.table_name
-         ORDER BY c.table_schema, c.table_name
-         LIMIT 40",
-    )
-    .bind(&pattern)
-    .fetch_all(pool)
-    .await?;
+async fn search_tables(
+    backend: &crate::driver::Backend,
+    keyword: &str,
+) -> Result<(Value, String), AppError> {
+    let rows = crate::driver::search_tables(backend, keyword).await?;
 
     let matches: Vec<Value> = rows
         .into_iter()
@@ -287,29 +263,17 @@ async fn search_tables(pool: &sqlx::PgPool, keyword: &str) -> Result<(Value, Str
         })
         .collect();
 
-    let summary = format!("{} tabel cocok dengan \"{keyword}\"", matches.len());
+    let summary = format!("{} tabel ditemukan", matches.len());
     Ok((json!({ "keyword": keyword, "matches": matches }), summary))
 }
 
 async fn describe_table(
-    pool: &sqlx::PgPool,
+    backend: &crate::driver::Backend,
     schema: Option<String>,
     table: &str,
 ) -> Result<(Value, String), AppError> {
-    if table.is_empty() {
-        return Err(AppError::BadRequest("Nama tabel wajib diisi.".into()));
-    }
-
-    let rows: Vec<ColumnRow> = sqlx::query_as(
-        "SELECT table_schema, column_name, data_type, is_nullable, column_default
-         FROM information_schema.columns
-         WHERE table_name = $1 AND ($2::text IS NULL OR table_schema = $2)
-         ORDER BY table_schema, ordinal_position",
-    )
-    .bind(table)
-    .bind(schema.clone())
-    .fetch_all(pool)
-    .await?;
+    let (found_schema, rows) =
+        crate::driver::describe_table(backend, schema.as_deref(), table).await?;
 
     if rows.is_empty() {
         return Ok((
@@ -318,14 +282,13 @@ async fn describe_table(
         ));
     }
 
-    let found_schema = rows[0].0.clone();
     let columns: Vec<Value> = rows
         .into_iter()
-        .map(|(_, column, data_type, is_nullable, default)| {
+        .map(|(column, data_type, nullable, default)| {
             json!({
                 "column": column,
                 "type": data_type,
-                "nullable": is_nullable.as_deref() == Some("YES"),
+                "nullable": nullable,
                 "default": default,
             })
         })
@@ -382,162 +345,37 @@ pub fn guard_sql(sql: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-/// Tipe yang bisa dibaca langsung tanpa perlakuan khusus.
-fn supported_directly(type_name: &str) -> bool {
-    matches!(
-        type_name,
-        "INT2"
-            | "INT4"
-            | "INT8"
-            | "FLOAT4"
-            | "FLOAT8"
-            | "BOOL"
-            | "TEXT"
-            | "VARCHAR"
-            | "BPCHAR"
-            | "NAME"
-            | "DATE"
-            | "TIMESTAMP"
-            | "TIMESTAMPTZ"
-    )
-}
-
 /// Tipe angka yang perlu diubah ke pecahan agar bisa ditampilkan sebagai angka.
 fn is_money_like(type_name: &str) -> bool {
-    matches!(type_name, "NUMERIC" | "MONEY")
-}
-
-/// Mengutip nama kolom agar aman dipakai di SQL.
-fn quote_ident(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
+    crate::driver::is_decimal_type(type_name)
 }
 
 async fn run_sql(
     state: &AppState,
-    pool: &sqlx::PgPool,
+    backend: &crate::driver::Backend,
     sql: &str,
 ) -> Result<(Value, String), AppError> {
-    use sqlx::{Column, Executor, TypeInfo};
-
     let safe = guard_sql(sql)?;
-    let wrapped = format!(
-        "SELECT * FROM ({safe}) AS ai_result LIMIT {}",
-        state.config.max_rows
-    );
 
-    // Satu koneksi dipakai untuk membaca tipe kolom lalu mengambil barisnya agar
-    // tipe yang terlihat benar-benar sama dengan yang dikembalikan.
-    let mut conn = pool
-        .acquire()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
+    // Semua driver memakai jalur yang sama: batasi baris, baca tipe kolom, lalu
+    // ubah nilai uang agar tampil sebagai angka.
+    let result =
+        crate::driver::run_sql(backend, &safe, u32::try_from(state.config.max_rows).unwrap_or(200))
+            .await?;
 
-    // Tipe kolom dibaca lebih dulu. Tanpa ini, kolom NUMERIC (uang) gagal didekode
-    // dan tampil kosong, padahal angkanya ada.
-    let described = conn
-        .describe(wrapped.as_str())
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
-
-    let plan: Vec<(String, String)> = described
-        .columns()
-        .iter()
-        .map(|c| (c.name().to_string(), c.type_info().name().to_string()))
-        .collect();
-
-    if plan.is_empty() {
+    if result.is_empty() {
         return Ok((
             json!({ "columns": [], "rows": [], "row_count": 0, "sql": safe }),
             "0 baris dikembalikan".to_string(),
         ));
     }
 
-    let projections: Vec<String> = plan
-        .iter()
-        .map(|(name, type_name)| {
-            let ident = quote_ident(name);
-            if is_money_like(type_name) {
-                format!("CAST({ident} AS float8) AS {ident}")
-            } else if supported_directly(type_name) {
-                ident
-            } else {
-                // Tipe lain (tanggal khusus, enumerasi, larik, bytea) ditampilkan
-                // sebagai teks supaya isinya tidak hilang.
-                format!("CAST({ident} AS text) AS {ident}")
-            }
-        })
-        .collect();
+    let summary = format!("{} baris dikembalikan", result.rows.len());
+    let mut payload = crate::driver::to_json(&result);
+    payload["currency_columns"] = json!(detect_currency_columns(&result.types, &result.columns));
+    payload["sql"] = json!(safe);
 
-    let projected = format!(
-        "SELECT {} FROM ({safe}) AS ai_result LIMIT {}",
-        projections.join(", "),
-        state.config.max_rows
-    );
-
-    let rows: Vec<sqlx::postgres::PgRow> = sqlx::query(&projected)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Query gagal: {e}")))?;
-
-    let columns: Vec<String> = plan.iter().map(|(name, _)| name.clone()).collect();
-
-    let mut data: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
-    for row in &rows {
-        use sqlx::{Row, ValueRef};
-        let mut cells = Vec::with_capacity(columns.len());
-        for index in 0..row.columns().len() {
-            let raw = match row.try_get_raw(index) {
-                Ok(raw) => raw,
-                Err(_) => {
-                    cells.push(Value::Null);
-                    continue;
-                }
-            };
-
-            if raw.is_null() {
-                cells.push(Value::Null);
-                continue;
-            }
-
-            let type_name = raw.type_info().name().to_string();
-            let cell = match type_name.as_str() {
-                "INT2" => row.try_get::<i16, _>(index).map(|v| json!(v)),
-                "INT4" => row.try_get::<i32, _>(index).map(|v| json!(v)),
-                "INT8" => row.try_get::<i64, _>(index).map(|v| json!(v)),
-                "FLOAT4" => row.try_get::<f32, _>(index).map(|v| json!(v)),
-                "FLOAT8" => row.try_get::<f64, _>(index).map(|v| json!(v)),
-                "BOOL" => row.try_get::<bool, _>(index).map(|v| json!(v)),
-                "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => row
-                    .try_get::<chrono::NaiveDateTime, _>(index)
-                    .map(|v| json!(v.to_string()))
-                    .or_else(|_| {
-                        row.try_get::<chrono::NaiveDate, _>(index)
-                            .map(|v| json!(v.to_string()))
-                    })
-                    .or_else(|_| {
-                        row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)
-                            .map(|v| json!(v.to_rfc3339()))
-                    })
-                    .or_else(|_| row.try_get::<String, _>(index).map(|v| json!(v))),
-                _ => row.try_get::<String, _>(index).map(|v| json!(v)),
-            };
-
-            cells.push(cell.unwrap_or(Value::Null));
-        }
-        data.push(cells);
-    }
-
-    let summary = format!("{} baris dikembalikan", data.len());
-    Ok((
-        json!({
-            "columns": columns,
-            "rows": data,
-            "row_count": data.len(),
-            "currency_columns": detect_currency_columns(&plan),
-            "sql": safe,
-        }),
-        summary,
-    ))
+    Ok((payload, summary))
 }
 
 /// Kata yang lazim dipakai pada kolom bernilai uang.
@@ -566,8 +404,10 @@ const MONEY_WORDS: [&str; 18] = [
 ///
 /// Kolom `numeric` dipakai juga untuk berat atau jumlah pecahan, jadi tipenya saja
 /// tidak cukup; namanya ikut diperiksa seperti pada aplikasi lama.
-fn detect_currency_columns(plan: &[(String, String)]) -> Vec<String> {
-    plan.iter()
+fn detect_currency_columns(types: &[String], columns: &[String]) -> Vec<String> {
+    columns
+        .iter()
+        .zip(types.iter())
         .filter(|(_, type_name)| is_money_like(type_name))
         .filter(|(name, _)| {
             let lower = name.to_lowercase();

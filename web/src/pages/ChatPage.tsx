@@ -7,7 +7,7 @@ import { useAuth } from "../lib/auth";
 import { Composer, STARTERS } from "../components/Composer";
 import { MessageBubble } from "../components/MessageBubble";
 import { SessionList } from "../components/SessionList";
-import { BrandMark } from "./LoginPage";
+import { BrandMark } from "../components/BrandMark";
 
 interface Props {
   activeSession: string | null;
@@ -132,7 +132,7 @@ export function ChatPage({ activeSession, onSessionChange, canAdmin, onOpenAdmin
           <div className="flex items-center justify-between px-3 py-3">
             <span className="flex items-center gap-1.5 text-accent">
               <BrandMark className="h-5 w-5" />
-              <span className="text-[0.9375rem] font-bold tracking-tight text-ink">DarkoAI</span>
+              <span className="text-[0.9375rem] font-bold tracking-tight text-ink">darkotech AI</span>
             </span>
             <button
               type="button"
@@ -215,7 +215,7 @@ export function ChatPage({ activeSession, onSessionChange, canAdmin, onOpenAdmin
               </button>
               <span className="flex items-center gap-1.5 text-accent">
                 <BrandMark className="h-4 w-4" />
-                <span className="text-[0.875rem] font-bold tracking-tight text-ink">DarkoAI</span>
+                <span className="text-[0.875rem] font-bold tracking-tight text-ink">darkotech AI</span>
               </span>
             </>
           )}

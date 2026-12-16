@@ -40,20 +40,28 @@ impl AppError {
     }
 }
 
+/// Pesan yang aman ditampilkan ke pengguna.
+///
+/// Kesalahan basis data tidak dibuka apa adanya, karena isinya memuat nama tabel,
+/// kueri, atau petunjuk koneksi yang tidak perlu dilihat pengguna.
+pub fn friendly(err: &AppError) -> String {
+    match err {
+        AppError::Internal(raw) => {
+            tracing::error!(error = %raw, "internal error");
+            "Terjadi masalah pada server.".to_string()
+        }
+        AppError::Db(raw) => {
+            tracing::error!(error = %raw, "database error");
+            "Terjadi masalah saat mengakses database.".to_string()
+        }
+        other => other.to_string(),
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status();
-        let message = match &self {
-            AppError::Db(err) => {
-                tracing::error!(error = %err, "database error");
-                "Terjadi masalah saat mengakses database.".to_string()
-            }
-            AppError::Internal(err) => {
-                tracing::error!(error = %err, "internal error");
-                "Terjadi masalah pada server.".to_string()
-            }
-            other => other.to_string(),
-        };
+        let message = friendly(&self);
 
         (status, Json(json!({ "error": message }))).into_response()
     }
