@@ -173,3 +173,46 @@ export interface AdminModel {
   provider: string;
   is_active: boolean;
 }
+
+export interface AiKeyInfo {
+  id: number;
+  provider_id: number;
+  key_name: string;
+  added_by: number | null;
+  added_by_name: string | null;
+  is_active: boolean;
+  limit_reached: boolean;
+  usage_count: number;
+  token_count: number;
+  last_used_at: string | null;
+  has_key: boolean;
+}
+
+export interface AiModelInfo {
+  id: number;
+  provider_id: number;
+  model_name: string;
+  display_name: string;
+  is_active: boolean;
+}
+
+export interface AiProvider {
+  id: number;
+  name: string;
+  code: string;
+  base_url: string | null;
+  is_active: boolean;
+  is_built_in: boolean;
+  models: AiModelInfo[];
+  keys: AiKeyInfo[];
+}
+
+/** Hasil pemeriksaan satu kunci API. */
+export interface AiHealthCheck {
+  status: string;
+  message: string;
+  http_status: number;
+  latency_ms: number;
+  info: Record<string, string>;
+  error_detail: string | null;
+}

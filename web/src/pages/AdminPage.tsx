@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import type {
-  AdminDatabase,
-  AdminModel,
-  AdminStats,
-  TestConnectionResult,
-} from "../lib/types";
+import type { AdminDatabase, AdminStats, TestConnectionResult } from "../lib/types";
 import { useAuth } from "../lib/auth";
 import { BrandMark } from "../components/BrandMark";
 import { RolePanel } from "./RolePanel";
 import { UserPanel } from "./UserPanel";
+import { AiPanel } from "./AiPanel";
 
 type Tab = "ringkasan" | "pengguna" | "peran" | "basis-data" | "model";
 
@@ -74,12 +70,6 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     queryKey: ["admin", "databases"],
     queryFn: () => api<AdminDatabase[]>("/admin/databases"),
     enabled: tab === "basis-data",
-  });
-
-  const models = useQuery({
-    queryKey: ["admin", "models"],
-    queryFn: () => api<AdminModel[]>("/admin/models"),
-    enabled: tab === "model",
   });
 
   return (
@@ -232,35 +222,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
             </Panel>
           )}
 
-          {tab === "model" && (
-            <Panel title="Model AI" description="Mesin yang menyusun jawaban.">
-              {models.data && (
-                <ul className="space-y-2">
-                  {models.data.map((model) => (
-                    <li
-                      key={model.id}
-                      className="flex flex-wrap items-center gap-2 border-b border-line/70 pb-2 last:border-0"
-                    >
-                      <span className="text-[0.875rem] text-ink">
-                        {model.display_name || model.model_name}
-                      </span>
-                      <span className="text-[0.75rem] text-faint">{model.provider}</span>
-                      {model.is_active ? (
-                        <span className="chip chip-accent">Aktif</span>
-                      ) : (
-                        <span className="chip">Nonaktif</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {models.data?.length === 0 && (
-                <p className="text-[0.875rem] text-muted">
-                  Belum ada model. darkotech AI butuh minimal satu model aktif.
-                </p>
-              )}
-            </Panel>
-          )}
+          {tab === "model" && <AiPanel />}
         </div>
       </div>
     </div>

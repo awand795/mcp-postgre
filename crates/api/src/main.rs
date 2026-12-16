@@ -1,4 +1,5 @@
 mod admin;
+mod ai;
 mod auth;
 mod chat;
 mod config;
@@ -111,6 +112,23 @@ async fn main() -> anyhow::Result<()> {
         .route("/admin/databases", get(admin::list_databases))
         .route("/admin/databases/{id}/test", post(admin::test_connection))
         .route("/admin/models", get(admin::list_models))
+        .route(
+            "/admin/ai/providers",
+            get(ai::list_providers).post(ai::create_provider),
+        )
+        .route("/admin/ai/providers/{id}", delete(ai::delete_provider))
+        .route(
+            "/admin/ai/providers/{id}/toggle",
+            post(ai::toggle_provider),
+        )
+        .route("/admin/ai/models", post(ai::create_model))
+        .route("/admin/ai/models/{id}", delete(ai::delete_model))
+        .route("/admin/ai/models/{id}/toggle", post(ai::toggle_model))
+        .route("/admin/ai/keys", post(ai::create_key))
+        .route("/admin/ai/keys/{id}", put(ai::update_key).delete(ai::delete_key))
+        .route("/admin/ai/keys/{id}/reset-limit", post(ai::reset_key_limit))
+        .route("/admin/ai/keys/{id}/health-check", post(ai::health_check))
+        .route("/admin/ai/keys/status", get(ai::poll_key_status))
         .layer(TraceLayer::new_for_http())
         .layer(CompressionLayer::new())
         .with_state(state);
