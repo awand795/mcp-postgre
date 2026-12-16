@@ -13,6 +13,11 @@
 *.pem
 *.key
 
+# Alat pengembangan (skills terpasang lokal)
+/.agents
+/.claude
+/skills-lock.json
+
 # Berkas lokal hasil verifikasi
 /shots
 *.log

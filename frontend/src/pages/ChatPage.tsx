@@ -71,7 +71,7 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
             <button
               type="button"
               onClick={() => onPick(text)}
-              className="flex h-full w-full items-start gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-[0.875rem] leading-snug text-ink-soft shadow-[0_1px_2px_rgba(20,32,51,0.04)] transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_6px_16px_rgba(37,99,235,0.12)]"
+              className="flex h-full w-full items-start gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-[0.875rem] leading-snug text-ink-soft shadow-[0_1px_2px_rgba(20,32,51,0.04)] transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_6px_16px_rgba(37,99,235,0.12)]"
             >
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${

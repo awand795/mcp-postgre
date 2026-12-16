@@ -96,7 +96,7 @@
     background-color: var(--color-surface);
     border: 1px solid var(--color-line);
     border-radius: 1rem;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
   }
 
   /* Latar halaman admin: gradasi biru lembut seperti panel Laravel. */
@@ -301,18 +301,10 @@
     flex-shrink: 0;
     border-radius: 0.45rem;
     color: var(--color-faint);
-    opacity: 0;
+    opacity: 1;
     transition:
-      opacity 120ms ease,
       background-color 120ms ease,
       color 120ms ease;
-  }
-
-  .session-row:hover .session-more,
-  .session-row[data-active="true"] .session-more,
-  .session-more:focus-visible,
-  .session-more[aria-expanded="true"] {
-    opacity: 1;
   }
 
   .session-more:hover,
@@ -331,7 +323,7 @@
     border: 1px solid var(--color-line);
     background-color: var(--color-surface);
     padding: 0.3rem;
-    box-shadow: 0 10px 30px rgba(20, 32, 51, 0.14);
+    box-shadow: 0 8px 20px rgba(20, 32, 51, 0.1);
   }
 
   .session-menu button {

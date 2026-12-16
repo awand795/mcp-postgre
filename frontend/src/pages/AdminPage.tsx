@@ -140,9 +140,9 @@ function StatCard({
   icon: React.ReactNode;
 }) {
   return (
-    <div className="sheet flex items-center gap-4 p-5 transition-shadow hover:shadow-[0_6px_18px_rgba(37,99,235,0.1)]">
+    <div className="sheet flex items-center gap-4 p-5 transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:shadow-[0_6px_18px_rgba(37,99,235,0.1)]">
       <span
-        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${iconBg} ${iconClass}`}
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${iconBg} ${iconClass}`}
       >
         {icon}
       </span>
@@ -275,11 +275,11 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
         aria-current={isActive ? "page" : undefined}
         className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[0.875rem] font-medium transition-colors ${
           isActive
-            ? "bg-accent-soft font-semibold text-accent-deep"
+            ? "bg-accent text-white shadow-sm"
             : "text-ink-soft hover:bg-canvas-deep hover:text-ink"
         }`}
       >
-        <span className={`shrink-0 ${isActive ? "text-accent" : item.iconClass}`}>{item.icon}</span>
+        <span className={`shrink-0 ${isActive ? "text-white" : item.iconClass}`}>{item.icon}</span>
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
       </button>
     );
@@ -362,7 +362,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 px-4 pt-5 pb-4 sm:px-7">
+        <header className="flex items-center gap-3 border-b border-line/60 px-4 pt-5 pb-4 sm:px-7">
           <button
             type="button"
             onClick={() => setNavOpen(true)}
