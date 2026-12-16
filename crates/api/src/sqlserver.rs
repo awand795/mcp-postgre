@@ -76,6 +76,11 @@ fn cell_value(row: &Row, index: usize) -> Value {
     if let Ok(value) = row.try_get::<f64, usize>(index) {
         return value.map(Value::from).unwrap_or(Value::Null);
     }
+    // `DECIMAL`/`NUMERIC` tidak punya padanan langsung di JSON, jadi diubah
+    // menjadi angka dengan jumlah desimal yang sama seperti di server.
+    if let Ok(value) = row.try_get::<tiberius::numeric::Numeric, usize>(index) {
+        return value.map(numeric_value).unwrap_or(Value::Null);
+    }
     if let Ok(value) = row.try_get::<bool, usize>(index) {
         return value.map(Value::Bool).unwrap_or(Value::Null);
     }
@@ -85,6 +90,38 @@ fn cell_value(row: &Row, index: usize) -> Value {
             .unwrap_or(Value::Null);
     }
     Value::Null
+}
+
+/// Mengubah `DECIMAL`/`NUMERIC` SQL Server menjadi nilai JSON.
+///
+/// Teks disusun manual dari nilai dan skala agar jumlah angka di belakang koma
+/// tetap sama seperti yang tampil di server, lalu diurai sebagai angka. Bila
+/// nilainya terlalu besar untuk JSON, teksnya dipakai apa adanya.
+fn numeric_value(value: tiberius::numeric::Numeric) -> Value {
+    let text = numeric_text(value);
+    serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text))
+}
+
+/// Menyusun teks desimal dari nilai dan skala.
+fn numeric_text(value: tiberius::numeric::Numeric) -> String {
+    let scale = value.scale() as usize;
+    if scale == 0 {
+        return value.value().to_string();
+    }
+
+    let raw = value.value();
+    let sign = if raw < 0 { "-" } else { "" };
+    let digits = raw.unsigned_abs().to_string();
+    // Bagian bulat selalu ada, walau nilainya lebih kecil dari satu.
+    let padded = if digits.len() <= scale {
+        format!("{}{}", "0".repeat(scale - digits.len() + 1), digits)
+    } else {
+        digits
+    };
+
+    let split = padded.len() - scale;
+    let (whole, fraction) = padded.split_at(split);
+    format!("{sign}{whole}.{fraction}")
 }
 
 /// Menyiapkan pengaturan koneksi dari isian admin.
@@ -201,5 +238,20 @@ mod tests {
         let err = map_error("login failed for user 'sa' password=rahasia".into());
         let text = err.to_string();
         assert!(!text.contains("rahasia"), "kata sandi tidak boleh tampil");
+    }
+
+    #[test]
+    fn desimal_tetap_menampilkan_angka_di_belakang_koma() {
+        let nilai = numeric_value(tiberius::numeric::Numeric::new_with_scale(13_350_000_00, 2));
+        assert_eq!(nilai, serde_json::json!(13_350_000.00));
+
+        let kecil = numeric_value(tiberius::numeric::Numeric::new_with_scale(5, 3));
+        assert_eq!(kecil, serde_json::json!(0.005));
+
+        let negatif = numeric_value(tiberius::numeric::Numeric::new_with_scale(-12_345, 2));
+        assert_eq!(negatif, serde_json::json!(-123.45));
+
+        let bulat = numeric_value(tiberius::numeric::Numeric::new_with_scale(7_500, 0));
+        assert_eq!(bulat, serde_json::json!(7500));
     }
 }

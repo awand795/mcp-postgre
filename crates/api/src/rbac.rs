@@ -81,6 +81,10 @@ impl Permissions {
 }
 
 /// Membaca izin milik pengguna dari `role_permissions`.
+///
+/// Aplikasi lama menyimpan kode sumber data pada `database_code`, tetapi nilai
+/// yang tersimpan bisa berupa kolom `code` maupun kolom `database`. Keduanya
+/// diterima agar data izin lama tetap berlaku tanpa perlu diubah.
 pub async fn load(state: &AppState, user: &CurrentUser) -> Result<Permissions, AppError> {
     if user.is_super_admin {
         return Ok(Permissions {
@@ -89,30 +93,44 @@ pub async fn load(state: &AppState, user: &CurrentUser) -> Result<Permissions, A
         });
     }
 
-    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
-        "SELECT COALESCE(NULLIF(rp.database_code, ''), NULLIF(dc.\"database\", ''), dc.code),
-                rp.schema_name,
-                rp.table_name
-         FROM role_permissions rp
-         JOIN roles r ON r.id = rp.role_id
-         LEFT JOIN database_connections dc
-                ON dc.\"database\" = rp.database_code OR dc.code = rp.database_code
-         WHERE rp.role_id = $1
-           AND COALESCE(NULLIF(rp.database_code, ''), NULLIF(dc.\"database\", ''), dc.code) IS NOT NULL",
-    )
-    .bind(user.role_id)    .fetch_all(&state.db)
-    .await?;
+    let rows: Vec<(String, Option<String>, String, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT rp.database_code,
+                    rp.schema_name,
+                    rp.table_name,
+                    dc.code,
+                    dc.\"database\"
+             FROM role_permissions rp
+             JOIN roles r ON r.id = rp.role_id
+             LEFT JOIN database_connections dc
+                    ON dc.\"database\" = rp.database_code OR dc.code = rp.database_code
+             WHERE rp.role_id = $1",
+        )
+        .bind(user.role_id)
+        .fetch_all(&state.db)
+        .await?;
+
+    let mut grants: Vec<Grant> = Vec::new();
+    for (stored, schema, table, code, database) in rows {
+        // Setiap izin dicocokkan lewat semua nama yang mungkin dipakai sumber data.
+        for name in [Some(stored), code, database].into_iter().flatten() {
+            if name.trim().is_empty() {
+                continue;
+            }
+            let grant = Grant {
+                database: name,
+                schema: schema.clone(),
+                table: table.clone(),
+            };
+            if !grants.contains(&grant) {
+                grants.push(grant);
+            }
+        }
+    }
 
     Ok(Permissions {
         unrestricted: false,
-        grants: rows
-            .into_iter()
-            .map(|(database, schema, table)| Grant {
-                database,
-                schema,
-                table,
-            })
-            .collect(),
+        grants,
     })
 }
 

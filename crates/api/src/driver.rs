@@ -348,7 +348,7 @@ pub async fn search_tables(
                      LEFT JOIN sys.extended_properties ep
                             ON ep.major_id = t.object_id AND ep.minor_id = 0
                            AND ep.name = 'MS_Description'
-                     WHERE LOWER(t.name) LIKE '{0}' OR LOWER(s.name) LIKE '{0}'
+                     WHERE LOWER(t.name) LIKE {0} OR LOWER(s.name) LIKE {0}
                      ORDER BY s.name, t.name",
                     escape_literal(&pattern)
                 ))
@@ -507,7 +507,7 @@ pub async fn describe_table(
                      FROM sys.columns c
                      INNER JOIN sys.tables t ON c.object_id = t.object_id
                      INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
-                     WHERE t.name = '{0}' AND s.name = '{1}'
+                     WHERE t.name = {0} AND s.name = {1}
                      ORDER BY c.column_id",
                     escape_literal(table),
                     escape_literal(&found_schema)
