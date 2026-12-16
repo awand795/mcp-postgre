@@ -94,9 +94,11 @@
   /* Kartu permukaan tunggal untuk blok data, panel admin, dan dialog. */
   .sheet {
     background-color: var(--color-surface);
-    border: 1px solid var(--color-line);
-    border-radius: 1rem;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+    border: 1.5px solid var(--color-line-soft);
+    border-radius: 18px;
+    padding: 1.75rem;
+    box-shadow: 0 4px 20px rgba(37, 99, 235, 0.08);
+    transition: background-color 200ms ease, border-color 200ms ease;
   }
 
   /* Latar halaman admin: gradasi biru lembut seperti panel Laravel. */
@@ -423,16 +425,15 @@
 
   .field {
     width: 100%;
-    border-radius: 0.75rem;
-    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    border: 1.5px solid var(--color-line);
     background-color: var(--color-surface);
     padding: 0.7rem 0.9rem;
-    font-size: 0.9375rem;
+    font-size: 0.88rem;
     color: var(--color-ink);
     outline: none;
-    transition:
-      border-color 140ms ease,
-      box-shadow 140ms ease;
+    box-shadow: inset 0 1px 3px rgba(37, 99, 235, 0.06);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
   }
 
   .field::placeholder {
@@ -441,7 +442,7 @@
 
   .field:focus {
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 3px var(--color-accent-soft);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
   }
 
   .btn-primary {
@@ -449,17 +450,22 @@
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    border-radius: 0.75rem;
-    background-color: var(--color-accent);
-    padding: 0.7rem 1.1rem;
-    font-size: 0.9375rem;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--color-accent), var(--color-accent-deep));
+    padding: 0.65rem 1.25rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: #fff;
-    transition: background-color 140ms ease;
+    border: none;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    transition: transform 200ms ease, box-shadow 200ms ease, filter 200ms ease;
   }
 
   .btn-primary:hover:not(:disabled) {
-    background-color: var(--color-accent-deep);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.4);
+    filter: brightness(1.08);
   }
 
   .btn-primary:disabled {
@@ -472,23 +478,22 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    border-radius: 0.65rem;
-    border: 1px solid var(--color-line);
-    background-color: var(--color-surface);
-    padding: 0.45rem 0.7rem;
-    font-size: 0.8125rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--color-line-soft);
+    background-color: var(--color-accent-soft);
+    padding: 0.6rem 1rem;
+    font-size: 0.875rem;
     font-weight: 500;
     color: var(--color-ink-soft);
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      color 120ms ease;
+    cursor: pointer;
+    transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
   }
 
   .btn-quiet:hover {
-    border-color: var(--color-accent);
-    background-color: var(--color-accent-soft);
-    color: var(--color-accent-deep);
+    background-color: rgba(37, 99, 235, 0.14);
+    border-color: rgba(37, 99, 235, 0.3);
+    color: var(--color-accent);
+    transform: translateY(-1px);
   }
 
   /* Tombol aksi di kepala halaman chat: warna tegas seperti aplikasi lama. */
