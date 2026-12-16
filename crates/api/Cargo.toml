@@ -39,3 +39,5 @@ base64 = "0.22"
 # agar tidak perlu pustaka OpenSSL saat dibangun di server.
 tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls", "chrono"] }
 tokio-util = { version = "0.7", features = ["compat"] }
+# Berkas unduhan untuk tombol "Unduh" pada tabel jawaban.
+rust_xlsxwriter = "0.79"

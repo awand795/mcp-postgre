@@ -7,6 +7,7 @@ mod crypt;
 mod datasource;
 mod driver;
 mod error;
+mod export;
 mod rbac;
 mod sessions;
 mod sqlserver;
@@ -112,6 +113,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/admin/databases", get(admin::list_databases))
         .route("/admin/databases/{id}/test", post(admin::test_connection))
         .route("/admin/models", get(admin::list_models))
+        .route("/chat/export/excel", post(export::export_excel))
+        .route("/chat/export/pdf", post(export::export_pdf))
         .route(
             "/admin/ai/providers",
             get(ai::list_providers).post(ai::create_provider),

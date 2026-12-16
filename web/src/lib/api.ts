@@ -81,3 +81,47 @@ export async function apiStream(
 
   return response;
 }
+
+/**
+ * Mengunduh berkas hasil ekspor tabel. Nama berkas diambil dari server.
+ */
+export async function download(
+  path: string,
+  body: unknown,
+  fallbackName: string,
+): Promise<void> {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    let message = `Unduhan gagal (${response.status}).`;
+    try {
+      const payload = await response.json();
+      if (typeof payload?.error === "string") message = payload.error;
+    } catch {
+      // biarkan pesan default
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const name = match?.[1] ?? fallbackName;
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Beri jeda singkat agar peramban sempat memulai unduhan.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
