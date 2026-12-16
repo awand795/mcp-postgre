@@ -137,10 +137,13 @@ impl Tabular {
 // ---------------------------------------------------------------------------
 
 /// Daftar tabel dan view pada sebuah sumber data.
-pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError> {
-    let rows: Vec<(String, String)> = match backend {
+///
+/// Nilai kembali berisi skema, nama tabel, dan jenis objek (`table` atau `view`).
+pub async fn tables(backend: &Backend) -> Result<Vec<(String, String, String)>, AppError> {
+    let rows: Vec<(String, String, String)> = match backend {
         Backend::Postgres(pool) => sqlx::query_as(
-            "SELECT table_schema, table_name
+            "SELECT table_schema, table_name,
+                    CASE WHEN table_type = 'VIEW' THEN 'view' ELSE 'table' END
              FROM information_schema.tables
              WHERE table_schema NOT IN ('pg_catalog','information_schema','pg_toast')
                AND table_type IN ('BASE TABLE','VIEW')
@@ -152,7 +155,8 @@ pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError
             // MySQL 8 melaporkan sebagian kolom `information_schema` sebagai
             // biner, jadi semua kolom teks di-`CAST` lebih dulu agar terbaca
             // sebagai teks. Nama schema diambil dari koneksi yang sedang aktif.
-            "SELECT CAST(TABLE_SCHEMA AS CHAR), CAST(TABLE_NAME AS CHAR)
+            "SELECT CAST(TABLE_SCHEMA AS CHAR), CAST(TABLE_NAME AS CHAR),
+                    CASE WHEN TABLE_TYPE = 'VIEW' THEN 'view' ELSE 'table' END
              FROM information_schema.TABLES
              WHERE TABLE_TYPE IN ('BASE TABLE','VIEW')
                AND TABLE_SCHEMA NOT IN ('mysql','information_schema','performance_schema','sys')
@@ -162,8 +166,8 @@ pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError
         .fetch_all(pool)
         .await?,
         Backend::Sqlite(pool) => {
-            let rows: Vec<(String, String)> = sqlx::query_as(
-                "SELECT 'main', name
+            let rows: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT 'main', name, type
                  FROM sqlite_master
                  WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'
                  ORDER BY type DESC, name",
@@ -175,7 +179,9 @@ pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError
         Backend::ClickHouse(client) => {
             let result = client
                 .query(
-                    "SELECT database, name FROM system.tables
+                    "SELECT database, name,
+                            multiIf(engine = 'View', 'view', 'table')
+                     FROM system.tables
                      WHERE database NOT IN ('system','INFORMATION_SCHEMA','information_schema')
                      ORDER BY database, name",
                 )
@@ -183,18 +189,18 @@ pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError
             result
                 .rows
                 .iter()
-                .map(|row| (cell_text(row, 0), cell_text(row, 1)))
+                .map(|row| (cell_text(row, 0), cell_text(row, 1), cell_text(row, 2)))
                 .collect()
         }
         Backend::SqlServer(client) => {
             let mut lock = client.lock().await;
             let result = lock
                 .query(
-                    "SELECT s.name AS table_schema, t.name AS table_name
+                    "SELECT s.name AS table_schema, t.name AS table_name, 'table' AS table_type
                      FROM sys.tables t
                      INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
                      UNION ALL
-                     SELECT s.name AS table_schema, v.name AS table_name
+                     SELECT s.name AS table_schema, v.name AS table_name, 'view' AS table_type
                      FROM sys.views v
                      INNER JOIN sys.schemas s ON v.schema_id = s.schema_id
                      ORDER BY table_schema, table_name",
@@ -203,14 +209,20 @@ pub async fn tables(backend: &Backend) -> Result<Vec<(String, String)>, AppError
             result
                 .rows
                 .iter()
-                .map(|row| (cell_text(row, 0), cell_text(row, 1)))
+                .map(|row| {
+                    (
+                        cell_text(row, 0),
+                        cell_text(row, 1),
+                        cell_text(row, 2),
+                    )
+                })
                 .collect()
         }
     };
 
     Ok(rows
         .into_iter()
-        .filter(|(schema, table)| !is_system_schema(schema) && !table.is_empty())
+        .filter(|(schema, table, _)| !is_system_schema(schema) && !table.is_empty())
         .collect())
 }
 

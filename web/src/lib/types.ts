@@ -89,6 +89,21 @@ export interface AdminRole {
   description: string | null;
 }
 
+export interface RolePermission {
+  id: number;
+  database_code: string | null;
+  schema_name: string | null;
+  table_name: string;
+}
+
+export interface AvailableTable {
+  database_code: string;
+  database_name: string;
+  schema_name: string;
+  table_name: string;
+  table_type: string;
+}
+
 export interface AdminDatabase {
   id: number;
   name: string;

@@ -214,18 +214,16 @@ pub async fn table_names(source: &Source) -> Result<Vec<String>, AppError> {
     let rows = driver::tables(&source.backend).await?;
     Ok(rows
         .into_iter()
-        .map(|(schema, table)| format!("{schema}.{table}"))
+        .map(|(schema, table, _)| format!("{schema}.{table}"))
         .collect())
 }
 
-/// Menguji sebuah sumber data dan melaporkan versi server serta jumlah tabel.
+/// Membangun sumber data langsung dari id koneksi.
 ///
-/// Dipakai tombol "Uji koneksi" pada halaman admin. Jalurnya sama persis dengan
-/// yang dipakai saat menjawab pertanyaan, jadi hasil uji yang berhasil berarti
-/// analisis juga akan berjalan.
-pub async fn probe(state: &AppState, id: i64) -> Result<(String, usize), AppError> {
-    // Koneksi dibaca langsung dari tabel agar uji ini juga bekerja untuk sumber
-    // data yang sedang tidak aktif.
+/// Dipakai saat beberapa koneksi berbagi nama database yang sama (mis. MySQL
+/// dan SQL Server sama-sama memakai `penjualan`), sehingga pencarian lewat kode
+/// bisa menunjuk koneksi yang salah.
+pub async fn source_by_id(state: &AppState, id: i64) -> Result<Source, AppError> {
     let row: Option<ConnectionRow> = sqlx::query_as(
         "SELECT id, name, code, driver, COALESCE(host, '') AS host, port,
                 \"database\", username, password, schema
@@ -238,7 +236,18 @@ pub async fn probe(state: &AppState, id: i64) -> Result<(String, usize), AppErro
 
     let row = row.ok_or_else(|| AppError::BadRequest("Sumber data tidak ditemukan.".into()))?;
     let password = decrypt_secret(state, row.password.as_deref());
-    let source = build_source(&row, &password).await?;
+    build_source(&row, &password).await
+}
+
+/// Menguji sebuah sumber data dan melaporkan versi server serta jumlah tabel.
+///
+/// Dipakai tombol "Uji koneksi" pada halaman admin. Jalurnya sama persis dengan
+/// yang dipakai saat menjawab pertanyaan, jadi hasil uji yang berhasil berarti
+/// analisis juga akan berjalan.
+pub async fn probe(state: &AppState, id: i64) -> Result<(String, usize), AppError> {
+    // Koneksi dibaca langsung dari tabel agar uji ini juga bekerja untuk sumber
+    // data yang sedang tidak aktif.
+    let source = source_by_id(state, id).await?;
 
     let driver = source.driver.unwrap_or(Driver::Postgres);
     let version = driver::server_version(&source.backend, driver).await?;

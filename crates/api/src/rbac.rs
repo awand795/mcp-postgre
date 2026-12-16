@@ -231,7 +231,9 @@ pub const DENIED_MESSAGE: &str = "Mohon maaf Bapak/Ibu, permintaan Anda tidak da
 /// Nama tabel yang dipakai pada SQL, untuk pemeriksaan izin.
 ///
 /// Mengikuti perilaku aplikasi lama: `FROM` dan `JOIN` diikuti satu atau dua
-/// pengenal, dan pengenal sebelum titik dianggap nama skema.
+/// pengenal, dan pengenal sebelum titik dianggap nama skema. Hanya huruf, angka,
+/// dan garis bawah yang dibaca, sehingga titik koma di akhir perintah tidak ikut
+/// terbawa seperti pada pola `(?:"([^"]+)"|([a-zA-Z0-9_]+))` di aplikasi lama.
 pub fn referenced_tables(sql: &str) -> Vec<(Option<String>, String)> {
     const KEYWORDS: [&str; 14] = [
         "select", "where", "on", "and", "or", "as", "lateral", "join", "inner", "left", "right",
@@ -239,48 +241,80 @@ pub fn referenced_tables(sql: &str) -> Vec<(Option<String>, String)> {
     ];
 
     let cleaned = strip_function_from(sql);
-    let tokens: Vec<&str> = cleaned.split_whitespace().collect();
+    let chars: Vec<char> = cleaned.chars().collect();
     let mut found = Vec::new();
     let mut index = 0;
 
-    while index < tokens.len() {
-        let word = tokens[index]
-            .trim_matches(|c: char| c == '(' || c == ')' || c == ',')
-            .to_lowercase();
+    // Membaca satu pengenal: teks dalam tanda kutip, atau huruf/angka/garis bawah.
+    fn read_ident(chars: &[char], from: usize) -> Option<(String, usize)> {
+        let mut i = from;
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        if i >= chars.len() {
+            return None;
+        }
 
-        if word == "from" || word == "join" {
-            let mut next = index + 1;
-            // Lewati kata yang bukan nama pengenal.
-            while next < tokens.len() {
-                let candidate =
-                    tokens[next].trim_matches(|c: char| c == '(' || c == ')' || c == ',');
-                if candidate.is_empty() || KEYWORDS.contains(&candidate.to_lowercase().as_str()) {
-                    next += 1;
-                } else {
-                    break;
-                }
+        if chars[i] == '"' {
+            let mut end = i + 1;
+            while end < chars.len() && chars[end] != '"' {
+                end += 1;
             }
+            let text: String = chars[i + 1..end].iter().collect();
+            return Some((text, (end + 1).min(chars.len())));
+        }
 
-            if next < tokens.len() {
-                let raw = tokens[next].trim_matches(|c: char| c == '(' || c == ')' || c == ',');
-                // Subquery atau fungsi, bukan nama tabel.
-                if !raw.ends_with('(') && !tokens[next].contains('(') {
-                    let parts: Vec<&str> = raw.split('.').collect();
-                    let (schema, table) = match parts.as_slice() {
-                        [table] => (None, *table),
-                        [schema, table] => (Some(*schema), *table),
-                        [_, schema, table] => (Some(*schema), *table),
-                        _ => (None, raw),
-                    };
-                    let table = table.trim_matches('"').to_lowercase();
-                    if !table.is_empty() && !KEYWORDS.contains(&table.as_str()) {
-                        found.push((schema.map(|s| s.trim_matches('"').to_lowercase()), table));
-                    }
-                }
+        let start = i;
+        while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+        Some((chars[start..i].iter().collect(), i))
+    }
+
+    while index < chars.len() {
+        // Cari kata `from` atau `join` pada batas kata.
+        if !chars[index].is_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let word_start = index;
+        while index < chars.len() && (chars[index].is_alphanumeric() || chars[index] == '_') {
+            index += 1;
+        }
+        let word: String = chars[word_start..index].iter().collect::<String>().to_lowercase();
+
+        if word != "from" && word != "join" {
+            continue;
+        }
+
+        let Some((first, next)) = read_ident(&chars, index) else {
+            continue;
+        };
+        index = next;
+
+        // Pengenal kedua hanya dipakai bila didahului titik.
+        let mut after = next;
+        while after < chars.len() && chars[after].is_whitespace() {
+            after += 1;
+        }
+        let mut table = first.clone();
+        let mut schema: Option<String> = None;
+        if after < chars.len() && chars[after] == '.' {
+            if let Some((second, next2)) = read_ident(&chars, after + 1) {
+                schema = Some(first.to_lowercase());
+                table = second;
+                index = next2;
             }
         }
 
-        index += 1;
+        let table = table.to_lowercase();
+        if table.is_empty() || KEYWORDS.contains(&table.as_str()) {
+            continue;
+        }
+        found.push((schema, table));
     }
 
     found
@@ -497,5 +531,33 @@ mod tests {
             quoted,
             vec![(Some("public".to_string()), "produk".to_string())]
         );
+    }
+
+    #[test]
+    fn titik_koma_di_akhir_tidak_ikut_terbaca() {
+        // Bentuk yang dipakai model: perintah diakhiri titik koma.
+        let found = referenced_tables("SELECT COUNT(*) AS Total_Pelanggan FROM public.pelanggan;");
+        assert_eq!(
+            found,
+            vec![(Some("public".to_string()), "pelanggan".to_string())]
+        );
+
+        let limited = permissions(&[("penjualan", Some("public"), "pelanggan")]);
+        assert!(ensure_sql_in_scope(
+            &limited,
+            "penjualan",
+            "SELECT COUNT(*) AS Total_Pelanggan FROM public.pelanggan;"
+        )
+        .is_ok());
+
+        // Tanpa skema dan dengan titik koma juga harus tetap terbaca.
+        let plain = referenced_tables("select * from produk;");
+        assert_eq!(plain, vec![(None, "produk".to_string())]);
+    }
+
+    #[test]
+    fn fungsi_agregat_bukan_nama_tabel() {
+        let found = referenced_tables("SELECT COUNT(*) FROM pesanan");
+        assert_eq!(found, vec![(None, "pesanan".to_string())]);
     }
 }

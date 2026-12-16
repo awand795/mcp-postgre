@@ -80,6 +80,18 @@ async fn main() -> anyhow::Result<()> {
             post(admin::regenerate_mcp_token),
         )
         .route("/admin/roles", get(admin::list_roles))
+        .route("/admin/roles", post(admin::create_role))
+        .route("/admin/roles/{id}", put(admin::update_role))
+        .route("/admin/roles/{id}", delete(admin::delete_role))
+        .route(
+            "/admin/roles/{id}/permissions",
+            get(admin::list_role_permissions),
+        )
+        .route(
+            "/admin/roles/{id}/permissions",
+            post(admin::update_role_permissions),
+        )
+        .route("/admin/tables", get(admin::list_available_tables))
         .route("/admin/databases", get(admin::list_databases))
         .route("/admin/databases/{id}/test", post(admin::test_connection))
         .route("/admin/models", get(admin::list_models))

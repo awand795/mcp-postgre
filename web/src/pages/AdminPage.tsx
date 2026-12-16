@@ -5,13 +5,13 @@ import { formatDate } from "../lib/format";
 import type {
   AdminDatabase,
   AdminModel,
-  AdminRole,
   AdminStats,
   AdminUser,
   TestConnectionResult,
 } from "../lib/types";
 import { useAuth } from "../lib/auth";
 import { BrandMark } from "../components/BrandMark";
+import { RolePanel } from "./RolePanel";
 
 type Tab = "ringkasan" | "pengguna" | "peran" | "basis-data" | "model";
 
@@ -75,12 +75,6 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     queryKey: ["admin", "users"],
     queryFn: () => api<AdminUser[]>("/admin/users"),
     enabled: tab === "pengguna",
-  });
-
-  const roles = useQuery({
-    queryKey: ["admin", "roles"],
-    queryFn: () => api<AdminRole[]>("/admin/roles"),
-    enabled: tab === "peran",
   });
 
   const databases = useQuery({
@@ -205,25 +199,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
             </Panel>
           )}
 
-          {tab === "peran" && (
-            <Panel title="Peran dan akses" description="Peran menentukan data apa yang boleh dilihat.">
-              {roles.data && (
-                <ul className="space-y-2">
-                  {roles.data.map((role) => (
-                    <li key={role.id} className="border-b border-line/70 pb-2 last:border-0">
-                      <p className="text-[0.875rem] font-semibold text-ink">{role.name}</p>
-                      <p className="mt-0.5 text-[0.8125rem] text-muted">
-                        {role.description ?? "Tanpa keterangan."}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {roles.data?.length === 0 && (
-                <p className="text-[0.875rem] text-muted">Belum ada peran.</p>
-              )}
-            </Panel>
-          )}
+          {tab === "peran" && <RolePanel />}
 
           {tab === "basis-data" && (
             <Panel
