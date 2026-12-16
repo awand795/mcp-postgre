@@ -75,12 +75,51 @@ export interface AdminStats {
 export interface AdminUser {
   id: number;
   name: string;
+  description: string | null;
   email: string;
   role_id: number | null;
   role: string | null;
   is_admin: boolean;
   is_super_admin: boolean;
+  added_by: number | null;
+  added_by_name: string | null;
+  max_tokens: number;
+  analysis_scope_limited: boolean;
+  is_online: boolean;
+  last_seen_at: string | null;
   created_at: string | null;
+  ai_model_ids: number[];
+  ai_key_ids: number[];
+  manager_ids: number[];
+  has_mcp_token: boolean;
+}
+
+export interface AdminUserStats {
+  total: number;
+  online: number;
+  offline: number;
+}
+
+export interface AdminKey {
+  id: number;
+  key_name: string;
+  provider_id: number;
+  provider: string;
+  limit_reached: boolean;
+  usage_count: number;
+}
+
+/** Jawaban halaman pengguna: baris, pilihan formulir, dan ringkasan jumlah. */
+export interface AdminUserPage {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  per_page: number;
+  roles: AdminRole[];
+  models: AdminModel[];
+  keys: AdminKey[];
+  admins: { id: number; name: string }[];
+  stats: AdminUserStats;
 }
 
 export interface AdminRole {

@@ -1,17 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { formatDate } from "../lib/format";
 import type {
   AdminDatabase,
   AdminModel,
   AdminStats,
-  AdminUser,
   TestConnectionResult,
 } from "../lib/types";
 import { useAuth } from "../lib/auth";
 import { BrandMark } from "../components/BrandMark";
 import { RolePanel } from "./RolePanel";
+import { UserPanel } from "./UserPanel";
 
 type Tab = "ringkasan" | "pengguna" | "peran" | "basis-data" | "model";
 
@@ -69,12 +68,6 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     queryKey: ["admin", "stats"],
     queryFn: () => api<AdminStats>("/admin/stats"),
     enabled: tab === "ringkasan",
-  });
-
-  const users = useQuery({
-    queryKey: ["admin", "users"],
-    queryFn: () => api<AdminUser[]>("/admin/users"),
-    enabled: tab === "pengguna",
   });
 
   const databases = useQuery({
@@ -164,40 +157,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
             </>
           )}
 
-          {tab === "pengguna" && (
-            <Panel title="Daftar pengguna" description="Siapa saja yang bisa memakai darkotech AI.">
-              {users.isLoading && <p className="text-[0.875rem] text-muted">Memuat…</p>}
-              {users.data && (
-                <div className="scroll-thin overflow-x-auto">
-                  <table className="w-full border-collapse text-[0.875rem]">
-                    <thead>
-                      <tr className="border-b border-line">
-                        <th className="py-2 pr-3 text-left font-semibold text-muted">Nama</th>
-                        <th className="py-2 pr-3 text-left font-semibold text-muted">Email</th>
-                        <th className="py-2 pr-3 text-left font-semibold text-muted">Peran</th>
-                        <th className="py-2 text-left font-semibold text-muted">Bergabung</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {users.data.map((item) => (
-                        <tr key={item.id} className="border-b border-line/60 last:border-0">
-                          <td className="py-2 pr-3">
-                            <span className="text-ink">{item.name}</span>
-                            {item.is_super_admin && (
-                              <span className="chip chip-accent ml-2">Admin utama</span>
-                            )}
-                          </td>
-                          <td className="py-2 pr-3 text-muted">{item.email}</td>
-                          <td className="py-2 pr-3 text-ink-soft">{item.role ?? "—"}</td>
-                          <td className="py-2 text-muted">{formatDate(item.created_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Panel>
-          )}
+          {tab === "pengguna" && <UserPanel />}
 
           {tab === "peran" && <RolePanel />}
 

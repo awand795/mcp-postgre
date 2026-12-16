@@ -76,8 +76,24 @@ async fn main() -> anyhow::Result<()> {
         .route("/admin/users/{id}", put(admin::update_user))
         .route("/admin/users/{id}", delete(admin::delete_user))
         .route(
+            "/admin/users/{id}/ai-config",
+            post(admin::update_user_ai_config),
+        )
+        .route(
+            "/admin/users/{id}/ai-models/{model_id}/toggle",
+            post(admin::toggle_user_model),
+        )
+        .route(
+            "/admin/users/{id}/ai-keys/{key_id}/toggle",
+            post(admin::toggle_user_key),
+        )
+        .route(
             "/admin/users/{id}/mcp-token",
             post(admin::regenerate_mcp_token),
+        )
+        .route(
+            "/admin/users/{id}/mcp-token",
+            delete(admin::revoke_mcp_token),
         )
         .route("/admin/roles", get(admin::list_roles))
         .route("/admin/roles", post(admin::create_role))
