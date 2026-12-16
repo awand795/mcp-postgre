@@ -19,10 +19,10 @@ RUN cargo build --release --bin darkoai-api
 
 # Frontend dibangun terpisah agar tidak membawa toolchain Node ke image akhir.
 FROM node:22-bookworm-slim AS web
-WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY web/ ./
+COPY frontend/ ./
 RUN npm run build
 
 FROM debian:bookworm-slim AS runtime
@@ -35,10 +35,10 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/darkoai-api /usr/local/bin/darkoai-api
-COPY --from=web /app/web/dist /app/web/dist
+COPY --from=web /app/frontend/dist /app/frontend/dist
 
 ENV BIND_ADDR=0.0.0.0:8080 \
-    STATIC_DIR=/app/web/dist \
+    STATIC_DIR=/app/frontend/dist \
     RUST_LOG=info
 
 USER darkoai

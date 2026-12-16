@@ -9,7 +9,7 @@ pada branch [`laravel`](../../tree/laravel).
 ## Isi repositori
 
 ```
-crates/api/          Backend Axum + SQLx
+backend/             Backend Axum + SQLx
   src/config.rs      Pembacaan konfigurasi dari environment
   src/state.rs       Connection pool, klien HTTP, search_path
   src/auth.rs        Login JWT, ekstraktor CurrentUser, hash bcrypt
@@ -18,7 +18,7 @@ crates/api/          Backend Axum + SQLx
   src/tools.rs       Tool skema/SQL dan penjaga query baca-saja
   src/admin.rs       Statistik, pengguna, peran, koneksi DB, model AI
   src/error.rs       Pemetaan error ke respons JSON
-web/                 Frontend React 19 + Vite + Tailwind
+frontend/            Frontend React 19 + Vite + Tailwind
 migrations/          Skema SQL untuk database aplikasi
   0001_init.sql      Tabel inti (auth, obrolan, admin)
   0002_parity.sql    Paritas penuh dengan skema Laravel (23 tabel)
@@ -68,7 +68,7 @@ migrations/          Skema SQL untuk database aplikasi
 4. **Build frontend.**
 
    ```bash
-   cd web
+   cd frontend
    npm install
    npm run build
    ```
@@ -79,7 +79,7 @@ migrations/          Skema SQL untuk database aplikasi
    cargo run -p darkoai-api
    ```
 
-   Server menyajikan `web/dist` pada `BIND_ADDR` (default `http://127.0.0.1:8080`).
+   Server menyajikan `frontend/dist` pada `BIND_ADDR` (default `http://127.0.0.1:8080`).
 
 ### Pengembangan
 
@@ -87,7 +87,7 @@ Jalankan backend dan Vite secara terpisah; Vite mem-proxy `/api` ke port 8080.
 
 ```bash
 cargo run -p darkoai-api          # terminal 1
-cd web && npm run dev             # terminal 2 → http://localhost:5173
+cd frontend && npm run dev        # terminal 2 → http://localhost:5173
 ```
 
 ### Docker
@@ -102,7 +102,7 @@ docker run --rm -p 8080:8080 --env-file .env darkoai-api
 ```
 
 Frontend dibangun di dalam image pada tahap terpisah, lalu disalin ke `STATIC_DIR`
-(`/app/web/dist`). Image berjalan sebagai pengguna non-root dan menyediakan healthcheck
+(`/app/frontend/dist`). Image berjalan sebagai pengguna non-root dan menyediakan healthcheck
 pada `/api/health`.
 
 ## Kontrak API
@@ -175,14 +175,15 @@ halaman pengaturan (statistik, pengguna, peran, sumber data, model AI).
 **Skema database:** paritas penuh dengan Laravel — 23 tabel, 16 foreign key, seluruh kolom
 dan index. Lihat `migrations/0002_parity.sql`.
 
-**Belum diport:** editor izin tabel per peran, CRUD koneksi database dengan terowongan SSH,
-driver selain PostgreSQL, manajemen kunci API AI, ekspor/impor Excel, dan halaman panduan.
+**Belum diport:** pemilih bahasa (i18n Indonesia/Inggris) dan mode gelap/terang.
+Halaman SSO kedaluwarsa dan halaman 404 juga belum dibuat terpisah; frontend menampilkan
+pesan error di halaman yang sama.
 
 ### Rahasia terenkripsi
 
 Laravel menyimpan `database_connections.password`, `ssh_password`, `ssh_private_key`, dan
 `ai_api_keys.api_key` sebagai ciphertext `APP_KEY` (AES-256-CBC, payload base64 berisi
-`iv`, `value`, dan `mac`). Server Rust membaca format yang sama: `crates/api/src/crypt.rs`
+`iv`, `value`, dan `mac`). Server Rust membaca format yang sama: `backend/src/crypt.rs`
 memeriksa `mac` (HMAC-SHA256 atas `iv` dan `value` dalam bentuk base64), membuka AES-256-CBC,
 lalu melepas pembungkusan serialisasi PHP. Kunci diambil dari `APP_KEY` yang sama seperti
 Laravel, sehingga data lama langsung terpakai tanpa enkripsi ulang.
@@ -194,5 +195,6 @@ Akibatnya analisis memakai sumber data yang dipilih di menu **Database**, bukan 
 - kata sandi didekripsi saat koneksi dibentuk dan tidak pernah dikirim ke browser;
 - bila belum ada koneksi aktif, sistem memakai `DATABASE_URL` agar tetap berjalan.
 
-Saat ini hanya driver PostgreSQL yang didukung. Driver lain (MySQL, SQL Server, dan
-ClickHouse) maupun terowongan SSH belum diport.
+Driver yang didukung: PostgreSQL, MySQL/MariaDB, SQL Server, SQLite, dan ClickHouse.
+Terowongan SSH didukung memakai perintah `ssh` sistem (kunci privat di semua platform,
+kata sandi lewat `sshpass` di Linux/macOS).

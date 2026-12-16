@@ -1,10 +1,10 @@
 # Artefak build
 /target
-/web/dist
-/web/node_modules
+/frontend/dist
+/frontend/node_modules
 /node_modules
 /vendor
-/web/tsconfig.tsbuildinfo
+/frontend/tsconfig.tsbuildinfo
 
 # Rahasia lokal — JANGAN pernah di-commit
 .env
